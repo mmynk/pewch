@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Local task tracker. One table of open work, one plugin per project."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = ["aiohttp>=3.9,<4"]
+dependencies = ["aiohttp>=3.9,<4", "markdown>=3.5,<4"]
 
 [project.scripts]
 tracker = "tracker.__main__:main"

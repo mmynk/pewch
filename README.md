@@ -73,6 +73,15 @@ curl -s http://127.0.0.1:8765/api/import -H "Content-Type: application/json" -d 
 - A non-empty `decision` puts the row in "Waiting on you".
 - `links.explainer` is a path inside the project's docs folder, or an https URL.
 
+## Docs
+
+`/docs` lists every doc in each project's docs folder: the files changed most recently, a
+folder tree, and search over titles, paths and text. A Markdown file opens as a formatted page;
+add `?raw=1` for the source. An HTML explainer opens as it is, in a sandbox.
+
+The tracker serves only `.html`, `.md`, `.txt`, `.css` and `.svg` files. It refuses files in a
+`scratch/` or hidden folder and every data file, such as `.json` or `.png`, even by a direct URL.
+
 ## Add a project
 
 Add one file in `tracker/plugins/`. The core finds it at start-up.
@@ -83,6 +92,8 @@ from tracker.plugins import Plugin
 
 PLUGIN = Plugin(name="ops", label="Ops")
 ```
+
+Set `docs_root` to a folder to list the project's docs on the Docs page.
 
 To let the project find rows by itself, subclass `Plugin` and override `collect`. It gets a
 context with `call_tool` for the read-only MCP tools, and returns rows in the import

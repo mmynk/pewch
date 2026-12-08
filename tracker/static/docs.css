@@ -1,0 +1,22 @@
+[hidden] { display: none !important; }
+.docs { max-width: 1100px; padding: 16px 20px 40px; }
+.searchbar { display: flex; gap: 12px; align-items: center; margin-bottom: 16px; }
+.searchbar input { font: inherit; font-size: 16px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; flex: 1; max-width: 640px; }
+#projects { display: flex; gap: 6px; }
+h2 { font-size: 13px; color: var(--mute); text-transform: uppercase; letter-spacing: .04em; margin: 18px 0 8px; }
+.browse { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; }
+@media (max-width: 800px) { .browse { grid-template-columns: 1fr; } }
+.results { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+.results li { padding: 9px 12px; border-bottom: 1px solid var(--line); }
+.results li:last-child { border-bottom: 0; }
+.results a { font-weight: 600; white-space: normal; }
+.path { color: var(--mute); font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin-top: 2px; }
+.snippet { color: var(--ink); font-size: 13px; margin-top: 4px; }
+mark { background: #fde68a; color: inherit; padding: 0 1px; border-radius: 2px; }
+.tree { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.tree details { margin: 2px 0; }
+.tree summary { cursor: pointer; padding: 3px 0; font-weight: 500; }
+.tree summary .n { color: var(--mute); font-size: 12px; font-weight: 400; margin-left: 6px; }
+.tree .node .node { padding-left: 16px; border-left: 1px solid var(--line); margin-left: 5px; }
+.tree .file { padding: 3px 0 3px 16px; }
+.tree .file a { white-space: normal; }

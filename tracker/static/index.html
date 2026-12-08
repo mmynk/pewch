@@ -10,6 +10,7 @@
 <header>
   <h1>Tracker</h1>
   <span id="live" class="live" title="Live updates">&#9679;</span>
+  <nav class="tabs"><a class="on" href="/">Tasks</a><a href="/docs">Docs</a></nav>
   <span class="grow"></span>
   <span id="sync" class="sync"></span>
   <button id="refresh" class="primary" type="button">Refresh now</button>
@@ -28,6 +29,7 @@
   </table>
   <p id="empty" class="empty" hidden>No tasks match. To add tasks, send them to <code>POST /api/import</code>. <a href="/api/format">See the import format</a>.</p>
 </div>
+<script src="/static/dom.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

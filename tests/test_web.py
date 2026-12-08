@@ -14,6 +14,10 @@ def docs(tmp_path):
     root = tmp_path / "docs"
     (root / "explainers").mkdir(parents=True)
     (root / "explainers" / "one.html").write_text("<p>one</p>")
+    (root / "notes.md").write_text("# Beta notes\n\n| a | b |\n|---|---|\n| 1 | 2 |\n")
+    (root / "scratch").mkdir()
+    (root / "scratch" / "private.md").write_text("# Private")
+    (root / "plan.json").write_text("{}")
     (tmp_path / "secret.txt").write_text("secret")
     return root
 
@@ -121,3 +125,34 @@ async def test_index_and_static_files_are_served(client):
     assert (await client.get("/")).status == 200
     assert (await client.get("/static/app.js")).status == 200
     assert (await client.get("/api/format")).status == 200
+
+
+async def test_docs_list_and_search(client):
+    body = await (await client.get("/api/docs")).json()
+    assert body["projects"] == {"demo": "Demo"}
+    assert [(d["path"], d["url"]) for d in body["docs"]] == [
+        ("explainers/one.html", "/docs/demo/explainers/one.html"),
+        ("notes.md", "/docs/demo/notes.md"),
+    ]
+    found = await (await client.get("/api/docs/search", params={"q": "beta"})).json()
+    assert [r["title"] for r in found["results"]] == ["Beta notes"]
+
+
+async def test_markdown_is_rendered_sandboxed_without_scripts(client):
+    resp = await client.get("/docs/demo/notes.md")
+    assert resp.content_type == "text/html"
+    assert resp.headers["Content-Security-Policy"] == "sandbox allow-popups"
+    assert "<td>1</td>" in await resp.text()
+    raw = await client.get("/docs/demo/notes.md", params={"raw": "1"})
+    assert (raw.content_type, (await raw.text()).startswith("# Beta notes")) == ("text/plain", True)
+
+
+@pytest.mark.parametrize("path", ["/docs/demo/scratch/private.md", "/docs/demo/plan.json"])
+async def test_private_files_are_not_served(client, path):
+    assert (await client.get(path)).status == 404
+
+
+async def test_docs_page_and_unknown_project(client):
+    assert (await client.get("/docs")).status == 200
+    assert (await client.get("/docs/")).status == 200
+    assert (await client.get("/api/docs", params={"project": "nope"})).status == 404

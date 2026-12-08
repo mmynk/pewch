@@ -7,6 +7,10 @@ body { margin: 0; font: 14px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; 
 header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
 header h1 { font-size: 16px; margin: 0; }
 .live { color: var(--mute); font-size: 10px; }
+.tabs { display: flex; gap: 4px; margin-left: 12px; }
+.tabs a { color: var(--mute); padding: 4px 10px; border-radius: 6px; }
+.tabs a.on { color: var(--ink); background: #eef0f3; font-weight: 600; }
+.tabs a:hover { text-decoration: none; color: var(--ink); }
 .live.on { color: var(--ok); }
 .grow { flex: 1; }
 .sync { color: var(--mute); font-size: 12px; }

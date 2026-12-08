@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Docs · Tracker</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/docs.css">
+</head>
+<body>
+<header>
+  <h1>Tracker</h1>
+  <nav class="tabs"><a href="/">Tasks</a><a class="on" href="/docs">Docs</a></nav>
+  <span class="grow"></span>
+  <span id="count" class="sync"></span>
+</header>
+<div id="banner" class="banner" hidden></div>
+<div class="docs">
+  <div class="searchbar">
+    <input id="q" type="search" placeholder="Search titles, paths and text" autofocus>
+    <span id="projects"></span>
+  </div>
+  <section id="results" hidden>
+    <h2 id="results-title"></h2>
+    <ol id="result-list" class="results"></ol>
+  </section>
+  <div id="browse" class="browse">
+    <section>
+      <h2>Recently changed</h2>
+      <ol id="recent" class="results"></ol>
+    </section>
+    <section>
+      <h2>All docs</h2>
+      <div id="tree" class="tree"></div>
+    </section>
+  </div>
+</div>
+<script src="/static/dom.js"></script>
+<script src="/static/docs.js"></script>
+</body>
+</html>

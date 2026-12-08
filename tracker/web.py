@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from aiohttp import web
 
+from .docs import MARKDOWN, Doc, DocIndex, is_public, render_markdown
 from .model import LINK_KINDS, PRIORITIES, STATUSES, InvalidTask, parse_task
 from .plugins import Plugin
 from .store import Store
@@ -24,6 +25,7 @@ STORE: web.AppKey[Store] = web.AppKey("store", Store)
 PLUGINS: web.AppKey[dict[str, Plugin]] = web.AppKey("plugins", dict)
 SYNCER: web.AppKey[Syncer] = web.AppKey("syncer", Syncer)
 HUB: web.AppKey[Hub] = web.AppKey("hub", object)
+DOCS: web.AppKey[dict[str, DocIndex]] = web.AppKey("docs", dict)
 
 
 class Hub:
@@ -181,16 +183,79 @@ async def get_events(request: web.Request) -> web.StreamResponse:
     return response
 
 
-async def get_doc(request: web.Request) -> web.FileResponse:
-    plugin = request.app[PLUGINS].get(request.match_info["project"])
-    if plugin is None or plugin.docs_root is None:
+async def docs_page(request: web.Request) -> web.FileResponse:
+    return web.FileResponse(STATIC / "docs.html", headers={"Cache-Control": "no-cache"})
+
+
+async def docs_slash(request: web.Request) -> web.StreamResponse:
+    raise web.HTTPFound("/docs")
+
+
+def _indexes(request: web.Request) -> dict[str, DocIndex]:
+    indexes = request.app[DOCS]
+    project = request.query.get("project")
+    if project is None:
+        return indexes
+    if project not in indexes:
         raise web.HTTPNotFound(text="this project has no docs folder")
-    root = plugin.docs_root.resolve()
+    return {project: indexes[project]}
+
+
+def _doc_view(project: str, doc: Doc) -> dict[str, Any]:
+    return {
+        "project": project,
+        "path": doc.path,
+        "title": doc.title,
+        "mtime": doc.mtime,
+        "size": doc.size,
+        "url": f"/docs/{project}/{quote(doc.path)}",
+    }
+
+
+async def get_docs(request: web.Request) -> web.Response:
+    indexes = _indexes(request)
+    docs = await asyncio.to_thread(
+        lambda: [_doc_view(name, doc) for name, index in indexes.items() for doc in index.docs()]
+    )
+    labels = {name: request.app[PLUGINS][name].label for name in request.app[DOCS]}
+    return web.json_response({"projects": labels, "docs": docs})
+
+
+async def search_docs(request: web.Request) -> web.Response:
+    query = request.query.get("q", "")[:200]
+    indexes = _indexes(request)
+
+    def run() -> list[dict[str, Any]]:
+        results = []
+        for name, index in indexes.items():
+            for doc, snippet in index.search(query):
+                results.append({**_doc_view(name, doc), "snippet": snippet})
+        return results[:50]
+
+    return web.json_response({"query": query, "results": await asyncio.to_thread(run)})
+
+
+async def get_doc(request: web.Request) -> web.StreamResponse:
+    index = request.app[DOCS].get(request.match_info["project"])
+    if index is None:
+        raise web.HTTPNotFound(text="this project has no docs folder")
+    root = index.root.resolve()
     path = (root / request.match_info["path"]).resolve()
     if not path.is_relative_to(root) or not path.is_file():
-        raise web.HTTPNotFound(text="no such explainer")
+        raise web.HTTPNotFound(text="no such doc")
+    rel = PurePosixPath(path.relative_to(root).as_posix())
+    if not is_public(rel):
+        raise web.HTTPNotFound(text="no such doc")
+    suffix = rel.suffix.lower()
+    if suffix in MARKDOWN and "raw" not in request.query:
+        source = await asyncio.to_thread(path.read_text, encoding="utf-8", errors="replace")
+        return web.Response(
+            text=render_markdown(source, str(rel)),
+            content_type="text/html",
+            headers={"Content-Security-Policy": "sandbox allow-popups"},
+        )
     headers = {"Content-Security-Policy": "sandbox allow-scripts allow-popups"}
-    if path.suffix.lower() in (".md", ".markdown", ".txt"):
+    if suffix in MARKDOWN or suffix == ".txt":
         headers["Content-Type"] = "text/plain; charset=utf-8"
     return web.FileResponse(path, headers=headers)
 
@@ -207,6 +272,7 @@ def create_app(store: Store, plugins: dict[str, Plugin], syncer: Syncer) -> web.
     app[PLUGINS] = plugins
     app[SYNCER] = syncer
     app[HUB] = hub
+    app[DOCS] = {name: DocIndex(p.docs_root) for name, p in plugins.items() if p.docs_root}
     app.router.add_get("/", index)
     app.router.add_static("/static/", STATIC)
     app.router.add_get("/api/tasks", get_tasks)
@@ -214,5 +280,9 @@ def create_app(store: Store, plugins: dict[str, Plugin], syncer: Syncer) -> web.
     app.router.add_get("/api/events", get_events)
     app.router.add_post("/api/import", post_import)
     app.router.add_post("/api/refresh", post_refresh)
+    app.router.add_get("/docs", docs_page)
+    app.router.add_get("/docs/", docs_slash)
+    app.router.add_get("/api/docs", get_docs)
+    app.router.add_get("/api/docs/search", search_docs)
     app.router.add_get("/docs/{project}/{path:.+}", get_doc)
     return app
