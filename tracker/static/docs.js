@@ -117,3 +117,5 @@ fetch("/api/docs").then((r) => r.json()).then((body) => {
   banner.hidden = false;
   banner.textContent = String(err);
 });
+
+reloadOnRestart(new EventSource("/api/events"));

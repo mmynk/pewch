@@ -22,6 +22,7 @@ ssh -L 8765:127.0.0.1:8765 <host>
 | `--db` | `~/.local/share/tracker/tracker.db` | SQLite file. Keep it out of the repo. |
 | `--interval` | `300` | Seconds between syncs. "Refresh now" starts one at once. |
 | `--mcp-command` | `docs-mcp` | Command that starts the MCP server. |
+| `--reload` | off | Restart the server when a file in `tracker/` changes. Open pages reload by themselves. A file with a syntax error does not restart it, so the running server stays up. |
 
 ## How it works
 

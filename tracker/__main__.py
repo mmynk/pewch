@@ -6,6 +6,7 @@ import argparse
 import logging
 import os
 import shlex
+import sys
 from pathlib import Path
 
 from aiohttp import web
@@ -14,6 +15,7 @@ from .codereview import TOOL as REVIEW_TOOL
 from .codereview import fetch_review_state
 from .mcp import McpClient
 from .plugins import discover
+from .reload import supervise
 from .store import Store
 from .sync import Syncer
 from .web import create_app
@@ -37,10 +39,18 @@ def main() -> None:
         default="docs-mcp",
         help="command that starts the MCP server, split like a shell line",
     )
+    parser.add_argument(
+        "--reload",
+        action="store_true",
+        help="restart the server when the tracker source changes; open pages reload too",
+    )
     args = parser.parse_args()
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
+    if args.reload:
+        supervise([a for a in sys.argv[1:] if a != "--reload"])
+        return
 
     store = Store(args.db)
     plugins = discover()
@@ -61,7 +71,13 @@ def main() -> None:
 
     app.cleanup_ctx.append(lifecycle)
     logging.info("projects: %s; db: %s", ", ".join(plugins), args.db)
-    web.run_app(app, host=HOST, port=args.port, print=lambda line: logging.info("%s", line))
+    web.run_app(
+        app,
+        host=HOST,
+        port=args.port,
+        shutdown_timeout=5,
+        print=lambda line: logging.info("%s", line),
+    )
 
 
 if __name__ == "__main__":

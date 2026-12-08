@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -20,6 +21,8 @@ STATIC = Path(__file__).parent / "static"
 LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]", "::1"})
 HEARTBEAT_S = 25.0
 MAX_TASKS_PER_IMPORT = 500
+BOOT_ID = uuid.uuid4().hex
+"""Changes on each server start. A page that sees a new value reloads, so it runs the new code."""
 
 STORE: web.AppKey[Store] = web.AppKey("store", Store)
 PLUGINS: web.AppKey[dict[str, Plugin]] = web.AppKey("plugins", dict)
@@ -32,18 +35,23 @@ class Hub:
     """Fans each new store version out to every open event stream."""
 
     def __init__(self) -> None:
-        self._queues: set[asyncio.Queue[int]] = set()
+        self._queues: set[asyncio.Queue[int | None]] = set()
 
     def publish(self, version: int) -> None:
         for queue in self._queues:
             queue.put_nowait(version)
 
-    def subscribe(self) -> asyncio.Queue[int]:
-        queue: asyncio.Queue[int] = asyncio.Queue()
+    def close(self) -> None:
+        """Ends every stream, so a shutdown does not wait for idle clients."""
+        for queue in self._queues:
+            queue.put_nowait(None)
+
+    def subscribe(self) -> asyncio.Queue[int | None]:
+        queue: asyncio.Queue[int | None] = asyncio.Queue()
         self._queues.add(queue)
         return queue
 
-    def unsubscribe(self, queue: asyncio.Queue[int]) -> None:
+    def unsubscribe(self, queue: asyncio.Queue[int | None]) -> None:
         self._queues.discard(queue)
 
 
@@ -168,6 +176,7 @@ async def get_events(request: web.Request) -> web.StreamResponse:
     await response.prepare(request)
     queue = hub.subscribe()
     try:
+        await response.write(f"event: boot\ndata: {BOOT_ID}\n\n".encode())
         await response.write(f"event: version\ndata: {request.app[STORE].version}\n\n".encode())
         while True:
             try:
@@ -175,6 +184,8 @@ async def get_events(request: web.Request) -> web.StreamResponse:
             except TimeoutError:
                 await response.write(b": heartbeat\n\n")
                 continue
+            if version is None:
+                break
             await response.write(f"event: version\ndata: {version}\n\n".encode())
     except (ConnectionResetError, asyncio.CancelledError):
         pass
@@ -264,14 +275,25 @@ def _raw_id(raw: Any) -> Any:
     return raw.get("id") if isinstance(raw, dict) else None
 
 
+async def no_cache_static(request: web.Request, response: web.StreamResponse) -> None:
+    if request.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+
+
+async def _close_streams(app: web.Application) -> None:
+    app[HUB].close()
+
+
 def create_app(store: Store, plugins: dict[str, Plugin], syncer: Syncer) -> web.Application:
     app = web.Application(middlewares=[local_only])
+    app.on_response_prepare.append(no_cache_static)
     hub = Hub()
     store.on_change(hub.publish)
     app[STORE] = store
     app[PLUGINS] = plugins
     app[SYNCER] = syncer
     app[HUB] = hub
+    app.on_shutdown.append(_close_streams)
     app[DOCS] = {name: DocIndex(p.docs_root) for name, p in plugins.items() if p.docs_root}
     app.router.add_get("/", index)
     app.router.add_static("/static/", STATIC)

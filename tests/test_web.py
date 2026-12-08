@@ -1,9 +1,11 @@
+import asyncio
+
 import pytest
 from conftest import review_state
 
 from tracker.plugins import Plugin
 from tracker.sync import Syncer
-from tracker.web import create_app
+from tracker.web import HUB, create_app
 
 ROW = {"id": "a", "name": "A", "reviews": ["PR-1"], "decision": "Ship on Friday?"}
 JSON = {"Content-Type": "application/json"}
@@ -113,11 +115,13 @@ async def test_path_outside_docs_is_not_found(client, path):
     assert resp.status == 404
 
 
-async def test_event_stream_sends_the_version_first(client):
+async def test_event_stream_sends_the_boot_id_then_the_version(client):
     resp = await client.get("/api/events")
     assert resp.headers["Content-Type"] == "text/event-stream"
-    line = await resp.content.readline()
-    assert line == b"event: version\n"
+    assert await resp.content.readline() == b"event: boot\n"
+    assert (await resp.content.readline()).startswith(b"data: ")
+    assert await resp.content.readline() == b"\n"
+    assert await resp.content.readline() == b"event: version\n"
     resp.close()
 
 
@@ -156,3 +160,16 @@ async def test_docs_page_and_unknown_project(client):
     assert (await client.get("/docs")).status == 200
     assert (await client.get("/docs/")).status == 200
     assert (await client.get("/api/docs", params={"project": "nope"})).status == 404
+
+
+async def test_static_files_are_not_cached(client):
+    resp = await client.get("/static/app.js")
+    assert resp.headers["Cache-Control"] == "no-cache"
+
+
+async def test_shutdown_ends_open_event_streams(client):
+    resp = await client.get("/api/events")
+    for _ in range(6):
+        await resp.content.readline()
+    client.app[HUB].close()
+    assert await asyncio.wait_for(resp.content.read(), 5) == b""

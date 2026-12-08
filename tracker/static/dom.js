@@ -37,3 +37,12 @@ function ago(iso) {
 function shortDate(iso) {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
+
+// The server sends a new boot id after each restart. A changed id means new code, so reload.
+function reloadOnRestart(events) {
+  let boot = null;
+  events.addEventListener("boot", (e) => {
+    if (boot !== null && e.data !== boot) location.reload();
+    boot = e.data;
+  });
+}
