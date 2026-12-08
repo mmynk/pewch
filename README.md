@@ -1,0 +1,95 @@
+# Tracker
+
+A local web page with one table that holds every open task. Each project is a plugin. The
+tracker reads review state by itself, and it never writes to another system.
+
+## Run
+
+```sh
+uv run tracker --db ~/tracker/tracker.db
+```
+
+The server listens on `127.0.0.1:8765` only. To open it from a laptop, start a tunnel and
+open <http://localhost:8765>:
+
+```sh
+ssh -L 8765:127.0.0.1:8765 <host>
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--port` | `8765` | Port on 127.0.0.1. |
+| `--db` | `~/.local/share/tracker/tracker.db` | SQLite file. Keep it out of the repo. |
+| `--interval` | `300` | Seconds between syncs. "Refresh now" starts one at once. |
+| `--mcp-command` | `docs-mcp` | Command that starts the MCP server. |
+
+## How it works
+
+```mermaid
+flowchart LR
+  S[Sessions, scripts] -- POST /api/import --> DB[(SQLite)]
+  P[Plugin collect] --> DB
+  Y[Sync loop] -- read-only tools --> M[MCP server] --> C[Review system]
+  Y --> DB
+  DB -- version event --> UI[Web page]
+```
+
+- The sync loop starts the MCP server once, with `--include-tools` set to the read tools only.
+  The client also refuses any other tool name, so the tracker cannot publish, approve or
+  comment. The MCP server handles its own sign-in. The tracker reads no credential file.
+- Each change to the store bumps a version number. The page holds an event stream open and
+  reloads the table when the version changes.
+- A review that is merged or discarded is not read again.
+- When a read fails, the row keeps the last good state and shows the error under it.
+
+## Add tasks
+
+Send rows to the import endpoint. `GET /api/format` gives the full format.
+
+```sh
+curl -s http://127.0.0.1:8765/api/import -H "Content-Type: application/json" -d '{
+  "project": "demo",
+  "tasks": [{
+    "id": "retry-limit",
+    "name": "Retries stop after five tries",
+    "description": "The worker gives up on a job after five failed tries.",
+    "status": "in_review",
+    "priority": "high",
+    "reviews": ["PR-1"],
+    "next_action": "Merge the pull request",
+    "owner": "me",
+    "decision": "Five tries, or ten?",
+    "blocked_by": [],
+    "parent": "",
+    "links": {"explainer": "explainers/retry-limit.html", "ticket": "T-100"}
+  }]
+}'
+```
+
+- An import adds or updates rows by `(project, id)`. It removes nothing. Set `status` to
+  `done` to hide a row.
+- One bad row rejects the whole import. The reply lists each error with its index.
+- `status` is one of `todo`, `in_progress`, `in_review`, `blocked`, `deploying`, `done`.
+- A non-empty `decision` puts the row in "Waiting on you".
+- `links.explainer` is a path inside the project's docs folder, or an https URL.
+
+## Add a project
+
+Add one file in `tracker/plugins/`. The core finds it at start-up.
+
+```python
+# tracker/plugins/ops.py
+from tracker.plugins import Plugin
+
+PLUGIN = Plugin(name="ops", label="Ops")
+```
+
+To let the project find rows by itself, subclass `Plugin` and override `collect`. It gets a
+context with `call_tool` for the read-only MCP tools, and returns rows in the import
+format.
+
+## Check a change
+
+```sh
+uv run ruff format --check . && uv run ruff check . && uv run pytest
+```

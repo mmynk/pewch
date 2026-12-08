@@ -1,0 +1,55 @@
+from conftest import review_state
+
+from tracker.model import parse_task
+
+
+def test_upsert_stores_a_row_and_bumps_the_version(store):
+    heard = []
+    store.on_change(heard.append)
+    task = parse_task("demo", {"id": "a", "name": "A"})
+    assert store.upsert_tasks([task]) == 1
+    assert [s.task for s in store.tasks()] == [task]
+    assert (store.version, heard) == (1, [1])
+
+
+def test_same_row_again_changes_nothing(store):
+    task = parse_task("demo", {"id": "a", "name": "A"})
+    store.upsert_tasks([task])
+    assert store.upsert_tasks([task]) == 0
+    assert store.version == 1
+    assert len(store.history("demo", "a")) == 1
+
+
+def test_changed_row_adds_history(store):
+    store.upsert_tasks([parse_task("demo", {"id": "a", "name": "A"})])
+    store.upsert_tasks([parse_task("demo", {"id": "a", "name": "A", "status": "done"})])
+    statuses = [data["status"] for _, data in store.history("demo", "a")]
+    assert statuses == ["todo", "done"]
+    assert store.version == 2
+
+
+def test_same_id_in_two_projects_is_two_rows(store):
+    store.upsert_tasks(
+        [parse_task("demo", {"id": "a", "name": "A"}), parse_task("ops", {"id": "a", "name": "B"})]
+    )
+    assert [(s.task.project, s.task.name) for s in store.tasks()] == [("demo", "A"), ("ops", "B")]
+
+
+def test_review_error_keeps_the_last_good_state(store):
+    store.set_review_state(review_state("PR-1", approved=True))
+    store.set_review_error("PR-1", "no answer in 60 s")
+    stored = store.review_states()["PR-1"]
+    assert (stored.state.label, stored.error) == ("approved", "no answer in 60 s")
+
+
+def test_good_state_clears_the_error(store):
+    store.set_review_error("PR-1", "boom")
+    store.set_review_state(review_state("PR-1"))
+    stored = store.review_states()["PR-1"]
+    assert (stored.state.label, stored.error) == ("open", None)
+
+
+def test_unchanged_review_state_does_not_bump(store):
+    store.set_review_state(review_state("PR-1"))
+    assert store.set_review_state(review_state("PR-1")) is False
+    assert store.version == 1

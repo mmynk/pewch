@@ -1,0 +1,68 @@
+"""Start the tracker: `tracker --db PATH`. It listens on 127.0.0.1 only."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import shlex
+from pathlib import Path
+
+from aiohttp import web
+
+from .codereview import TOOL as REVIEW_TOOL
+from .codereview import fetch_review_state
+from .mcp import McpClient
+from .plugins import discover
+from .store import Store
+from .sync import Syncer
+from .web import create_app
+
+HOST = "127.0.0.1"
+READ_TOOLS = (REVIEW_TOOL, "GetTicket", "ListTickets")
+
+
+def default_db() -> Path:
+    base = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
+    return Path(base) / "tracker" / "tracker.db"
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="tracker", description=__doc__)
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--db", type=Path, default=default_db())
+    parser.add_argument("--interval", type=float, default=300.0, help="seconds between syncs")
+    parser.add_argument(
+        "--mcp-command",
+        default="docs-mcp",
+        help="command that starts the MCP server, split like a shell line",
+    )
+    args = parser.parse_args()
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
+
+    store = Store(args.db)
+    plugins = discover()
+    client = McpClient(shlex.split(args.mcp_command), READ_TOOLS)
+
+    async def fetch(review_id: str):
+        return await fetch_review_state(client, review_id)
+
+    syncer = Syncer(store, plugins, fetch, client, interval=args.interval)
+    app = create_app(store, plugins, syncer)
+
+    async def lifecycle(app: web.Application):
+        syncer.start()
+        yield
+        await syncer.stop()
+        await client.close()
+        store.close()
+
+    app.cleanup_ctx.append(lifecycle)
+    logging.info("projects: %s; db: %s", ", ".join(plugins), args.db)
+    web.run_app(app, host=HOST, port=args.port, print=lambda line: logging.info("%s", line))
+
+
+if __name__ == "__main__":
+    main()
