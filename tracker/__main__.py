@@ -11,6 +11,7 @@ from pathlib import Path
 
 from aiohttp import web
 
+from .chat import ChatRunner
 from .codereview import TOOL as REVIEW_TOOL
 from .codereview import fetch_review_state
 from .mcp import McpClient
@@ -29,6 +30,10 @@ def default_db() -> Path:
     return Path(base) / "tracker" / "tracker.db"
 
 
+def default_chat_cwd() -> Path:
+    return Path.home()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="tracker", description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
@@ -38,6 +43,15 @@ def main() -> None:
         "--mcp-command",
         default="docs-mcp",
         help="command that starts the MCP server, split like a shell line",
+    )
+    parser.add_argument(
+        "--chat-cwd",
+        type=Path,
+        default=default_chat_cwd(),
+        help="folder where chat sessions run; Claude reads files from here",
+    )
+    parser.add_argument(
+        "--claude-command", default="claude", help="command that starts Claude Code"
     )
     parser.add_argument(
         "--reload",
@@ -60,11 +74,13 @@ def main() -> None:
         return await fetch_review_state(client, review_id)
 
     syncer = Syncer(store, plugins, fetch, client, interval=args.interval)
-    app = create_app(store, plugins, syncer)
+    chat = ChatRunner(store, shlex.split(args.claude_command), args.chat_cwd)
+    app = create_app(store, plugins, syncer, chat)
 
     async def lifecycle(app: web.Application):
         syncer.start()
         yield
+        await chat.close()
         await syncer.stop()
         await client.close()
         store.close()

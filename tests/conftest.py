@@ -1,7 +1,12 @@
+import sys
+from pathlib import Path
+
 import pytest
 
 from tracker.codereview import CrState
 from tracker.store import Store
+
+FAKE_CLAUDE = [sys.executable, "-I", str(Path(__file__).with_name("fake_claude.py"))]
 
 
 def review_state(review_id="PR-1", status="PENDING", merged=False, approved=False, **kw):

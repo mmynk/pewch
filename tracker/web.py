@@ -10,6 +10,7 @@ from urllib.parse import quote, urlsplit
 
 from aiohttp import web
 
+from .chat import ChatError, ChatRunner
 from .docs import MARKDOWN, Doc, DocIndex, is_public, render_markdown
 from .model import LINK_KINDS, PRIORITIES, STATUSES, InvalidTask, parse_task
 from .plugins import Plugin
@@ -29,6 +30,7 @@ PLUGINS: web.AppKey[dict[str, Plugin]] = web.AppKey("plugins", dict)
 SYNCER: web.AppKey[Syncer] = web.AppKey("syncer", Syncer)
 HUB: web.AppKey[Hub] = web.AppKey("hub", object)
 DOCS: web.AppKey[dict[str, DocIndex]] = web.AppKey("docs", dict)
+CHAT: web.AppKey[ChatRunner] = web.AppKey("chat", ChatRunner)
 
 
 class Hub:
@@ -271,6 +273,60 @@ async def get_doc(request: web.Request) -> web.StreamResponse:
     return web.FileResponse(path, headers=headers)
 
 
+async def chat_page(request: web.Request) -> web.FileResponse:
+    return web.FileResponse(STATIC / "chat.html", headers={"Cache-Control": "no-cache"})
+
+
+def _chat_view(request: web.Request, chat: dict[str, Any]) -> dict[str, Any]:
+    return {**chat, "running": request.app[CHAT].running(chat["id"])}
+
+
+async def list_chats(request: web.Request) -> web.Response:
+    chats = [_chat_view(request, c) for c in request.app[STORE].chats()]
+    return web.json_response({"cwd": str(request.app[CHAT].cwd), "chats": chats})
+
+
+async def create_chat(request: web.Request) -> web.Response:
+    chat_id = str(uuid.uuid4())
+    request.app[STORE].create_chat(chat_id)
+    return web.json_response({"id": chat_id}, status=201)
+
+
+def _chat_or_404(request: web.Request) -> dict[str, Any]:
+    chat = request.app[STORE].chat(request.match_info["chat_id"])
+    if chat is None:
+        raise web.HTTPNotFound(text="no such chat")
+    return chat
+
+
+async def get_chat(request: web.Request) -> web.Response:
+    chat = _chat_or_404(request)
+    messages = request.app[STORE].chat_messages(chat["id"])
+    return web.json_response({"chat": _chat_view(request, chat), "messages": messages})
+
+
+async def post_chat_message(request: web.Request) -> web.Response:
+    chat = _chat_or_404(request)
+    try:
+        body = await request.json()
+    except ValueError:
+        raise web.HTTPBadRequest(text="body is not JSON") from None
+    text = body.get("text") if isinstance(body, dict) else None
+    if not isinstance(text, str):
+        raise web.HTTPBadRequest(text='body must be {"text": "..."}')
+    try:
+        await request.app[CHAT].send(chat["id"], text)
+    except ChatError as err:
+        raise web.HTTPConflict(text=str(err)) from None
+    return web.json_response({"queued": True}, status=202)
+
+
+async def stop_chat(request: web.Request) -> web.Response:
+    chat = _chat_or_404(request)
+    await request.app[CHAT].stop(chat["id"])
+    return web.json_response({"stopping": True}, status=202)
+
+
 def _raw_id(raw: Any) -> Any:
     return raw.get("id") if isinstance(raw, dict) else None
 
@@ -284,7 +340,9 @@ async def _close_streams(app: web.Application) -> None:
     app[HUB].close()
 
 
-def create_app(store: Store, plugins: dict[str, Plugin], syncer: Syncer) -> web.Application:
+def create_app(
+    store: Store, plugins: dict[str, Plugin], syncer: Syncer, chat: ChatRunner
+) -> web.Application:
     app = web.Application(middlewares=[local_only])
     app.on_response_prepare.append(no_cache_static)
     hub = Hub()
@@ -293,6 +351,7 @@ def create_app(store: Store, plugins: dict[str, Plugin], syncer: Syncer) -> web.
     app[PLUGINS] = plugins
     app[SYNCER] = syncer
     app[HUB] = hub
+    app[CHAT] = chat
     app.on_shutdown.append(_close_streams)
     app[DOCS] = {name: DocIndex(p.docs_root) for name, p in plugins.items() if p.docs_root}
     app.router.add_get("/", index)
@@ -302,6 +361,12 @@ def create_app(store: Store, plugins: dict[str, Plugin], syncer: Syncer) -> web.
     app.router.add_get("/api/events", get_events)
     app.router.add_post("/api/import", post_import)
     app.router.add_post("/api/refresh", post_refresh)
+    app.router.add_get("/chat", chat_page)
+    app.router.add_get("/api/chats", list_chats)
+    app.router.add_post("/api/chats", create_chat)
+    app.router.add_get("/api/chats/{chat_id}", get_chat)
+    app.router.add_post("/api/chats/{chat_id}/messages", post_chat_message)
+    app.router.add_post("/api/chats/{chat_id}/stop", stop_chat)
     app.router.add_get("/docs", docs_page)
     app.router.add_get("/docs/", docs_slash)
     app.router.add_get("/api/docs", get_docs)

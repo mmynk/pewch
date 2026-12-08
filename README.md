@@ -22,6 +22,8 @@ ssh -L 8765:127.0.0.1:8765 <host>
 | `--db` | `~/.local/share/tracker/tracker.db` | SQLite file. Keep it out of the repo. |
 | `--interval` | `300` | Seconds between syncs. "Refresh now" starts one at once. |
 | `--mcp-command` | `docs-mcp` | Command that starts the MCP server. |
+| `--chat-cwd` | `~` | Folder where chat sessions run. |
+| `--claude-command` | `claude` | Command that starts Claude Code. |
 | `--reload` | off | Restart the server when a file in `tracker/` changes. Open pages reload by themselves. A file with a syntax error does not restart it, so the running server stays up. |
 
 ## How it works
@@ -82,6 +84,17 @@ add `?raw=1` for the source. An HTML explainer opens as it is, in a sandbox.
 
 The tracker serves only `.html`, `.md`, `.txt`, `.css` and `.svg` files. It refuses files in a
 `scratch/` or hidden folder and every data file, such as `.json` or `.png`, even by a direct URL.
+
+## Chat
+
+`/chat` holds chats with Claude Code on this desktop. Each chat is one Claude session. Each
+message starts one headless run (`claude -p --resume <session>`) in `--chat-cwd`, which is
+`~` by default. The page shows each answer and each file Claude reads as it arrives.
+
+A chat can only read: it gets the Read, Grep and Glob tools, no MCP servers, and the
+`dontAsk` mode, so Claude refuses any other action instead of waiting for an approval. Reads
+under `~/.aws`, `~/.ssh` and `~/.claude` are denied. A restart of the server
+stops a running answer.
 
 ## Add a project
 

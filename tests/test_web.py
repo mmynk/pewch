@@ -1,8 +1,9 @@
 import asyncio
 
 import pytest
-from conftest import review_state
+from conftest import FAKE_CLAUDE, review_state
 
+from tracker.chat import ChatRunner
 from tracker.plugins import Plugin
 from tracker.sync import Syncer
 from tracker.web import HUB, create_app
@@ -25,13 +26,14 @@ def docs(tmp_path):
 
 
 @pytest.fixture
-async def client(aiohttp_client, store, docs):
+async def client(aiohttp_client, store, docs, tmp_path):
     async def fetch(review_id):
         return review_state(review_id)
 
     plugins = {"demo": Plugin(name="demo", label="Demo", docs_root=docs)}
     syncer = Syncer(store, plugins, fetch, ctx=None, interval=3600)
-    return await aiohttp_client(create_app(store, plugins, syncer))
+    chat = ChatRunner(store, FAKE_CLAUDE, tmp_path)
+    return await aiohttp_client(create_app(store, plugins, syncer, chat))
 
 
 async def test_import_then_list(client):
@@ -173,3 +175,34 @@ async def test_shutdown_ends_open_event_streams(client):
         await resp.content.readline()
     client.app[HUB].close()
     assert await asyncio.wait_for(resp.content.read(), 5) == b""
+
+
+async def test_chat_round_trip(client):
+    resp = await client.post("/api/chats", data="{}", headers=JSON)
+    chat_id = (await resp.json())["id"]
+    assert resp.status == 201
+    resp = await client.post(f"/api/chats/{chat_id}/messages", json={"text": "hi"})
+    assert resp.status == 202
+    for _ in range(100):
+        body = await (await client.get(f"/api/chats/{chat_id}")).json()
+        if not body["chat"]["running"]:
+            break
+        await asyncio.sleep(0.05)
+    assert [m["role"] for m in body["messages"]] == ["user", "tool", "assistant"]
+    listed = await (await client.get("/api/chats")).json()
+    assert [c["title"] for c in listed["chats"]] == ["hi"]
+
+
+async def test_chat_message_needs_text_and_a_known_chat(client):
+    resp = await client.post("/api/chats/nope/messages", json={"text": "hi"})
+    assert resp.status == 404
+    chat_id = (await (await client.post("/api/chats", data="{}", headers=JSON)).json())["id"]
+    assert (await client.post(f"/api/chats/{chat_id}/messages", json={"x": 1})).status == 400
+    assert (await client.post(f"/api/chats/{chat_id}/messages", json={"text": " "})).status == 409
+
+
+async def test_chat_write_from_another_site_is_refused(client):
+    resp = await client.post(
+        "/api/chats", data="{}", headers={**JSON, "Origin": "https://evil.example"}
+    )
+    assert resp.status == 403

@@ -38,7 +38,24 @@ CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS chats (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    session_started INTEGER NOT NULL DEFAULT 0,
+    state TEXT NOT NULL DEFAULT 'idle',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id TEXT NOT NULL,
+    at TEXT NOT NULL,
+    role TEXT NOT NULL,
+    text TEXT NOT NULL
+);
 """
+
+CHAT_ROLES = ("user", "assistant", "tool", "error")
 
 
 def now() -> str:
@@ -162,6 +179,67 @@ class Store:
             for review_id, data, fetched_at, error, error_at in rows
         }
 
+    def create_chat(self, chat_id: str) -> None:
+        at = now()
+        with self._transaction():
+            self._db.execute(
+                "INSERT INTO chats (id, title, created_at, updated_at) VALUES (?, '', ?, ?)",
+                (chat_id, at, at),
+            )
+            self._bump()
+        self._notify_if(True)
+
+    def chats(self) -> list[dict[str, Any]]:
+        rows = self._db.execute(
+            "SELECT id, title, session_started, state, created_at, updated_at FROM chats"
+            " ORDER BY updated_at DESC"
+        )
+        return [_chat(row) for row in rows]
+
+    def chat(self, chat_id: str) -> dict[str, Any] | None:
+        row = self._db.execute(
+            "SELECT id, title, session_started, state, created_at, updated_at FROM chats"
+            " WHERE id = ?",
+            (chat_id,),
+        ).fetchone()
+        return _chat(row) if row else None
+
+    def chat_messages(self, chat_id: str) -> list[dict[str, Any]]:
+        rows = self._db.execute(
+            "SELECT id, at, role, text FROM chat_messages WHERE chat_id = ? ORDER BY id",
+            (chat_id,),
+        )
+        return [{"id": i, "at": at, "role": role, "text": text} for i, at, role, text in rows]
+
+    def add_chat_message(self, chat_id: str, role: str, text: str) -> None:
+        if role not in CHAT_ROLES:
+            raise ValueError(f"unknown chat role {role!r}")
+        at = now()
+        with self._transaction():
+            self._db.execute(
+                "INSERT INTO chat_messages (chat_id, at, role, text) VALUES (?, ?, ?, ?)",
+                (chat_id, at, role, text),
+            )
+            self._db.execute(
+                "UPDATE chats SET updated_at = ?,"
+                " title = CASE WHEN title = '' AND ? = 'user' THEN ? ELSE title END"
+                " WHERE id = ?",
+                (at, role, text.strip().splitlines()[0][:80] if text.strip() else "", chat_id),
+            )
+            self._bump()
+        self._notify_if(True)
+
+    def set_chat_state(self, chat_id: str, state: str, session_started: bool | None = None) -> None:
+        with self._transaction():
+            self._db.execute("UPDATE chats SET state = ? WHERE id = ?", (state, chat_id))
+            if session_started is not None:
+                self._db.execute(
+                    "UPDATE chats SET session_started = ? WHERE id = ?",
+                    (int(session_started), chat_id),
+                )
+            self._bump()
+        self._notify_if(True)
+
     def get_meta(self, key: str) -> str | None:
         row = self._db.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
         return row[0] if row else None
@@ -198,6 +276,18 @@ class _Transaction:
 
     def __exit__(self, exc_type: Any, *_: Any) -> None:
         self._db.execute("ROLLBACK" if exc_type else "COMMIT")
+
+
+def _chat(row: tuple[Any, ...]) -> dict[str, Any]:
+    chat_id, title, started, state, created_at, updated_at = row
+    return {
+        "id": chat_id,
+        "title": title or "New chat",
+        "session_started": bool(started),
+        "state": state,
+        "created_at": created_at,
+        "updated_at": updated_at,
+    }
 
 
 def _task(data: dict[str, Any]) -> Task:

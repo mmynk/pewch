@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat · Tracker</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/chat.css">
+</head>
+<body>
+<header>
+  <h1>Tracker</h1>
+  <nav class="tabs"><a href="/">Tasks</a><a href="/docs">Docs</a><a class="on" href="/chat">Chat</a></nav>
+  <span class="grow"></span>
+  <span id="cwd" class="sync"></span>
+</header>
+<div id="banner" class="banner" hidden></div>
+<div class="chat">
+  <aside>
+    <button id="new" class="primary" type="button">New chat</button>
+    <ol id="chats"></ol>
+  </aside>
+  <main>
+    <div id="empty" class="hint">
+      <p>Ask Claude about the code and docs on this desktop.</p>
+      <p class="mute">Claude can read files here: Read, Grep and Glob. It cannot edit files, run commands or use MCP tools.</p>
+    </div>
+    <div id="log" class="log" hidden></div>
+    <form id="composer" class="composer">
+      <textarea id="text" rows="3" placeholder="Message Claude. Enter sends, Shift+Enter adds a line."></textarea>
+      <div class="actions">
+        <span id="state" class="mute"></span>
+        <button id="stop" type="button" hidden>Stop</button>
+        <button id="send" class="primary" type="submit">Send</button>
+      </div>
+    </form>
+  </main>
+</div>
+<script src="/static/dom.js"></script>
+<script src="/static/chat.js"></script>
+</body>
+</html>
