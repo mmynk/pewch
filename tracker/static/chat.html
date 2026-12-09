@@ -20,9 +20,11 @@
     <button id="new" class="primary" type="button">New chat</button>
     <h2>Chats here</h2>
     <ol id="chats"></ol>
-    <h2>Sessions on this desktop <button id="reload-sessions" class="link" type="button">Refresh</button></h2>
-    <p id="sessions-error" class="mute small" hidden></p>
-    <ol id="sessions"></ol>
+    <details id="sessions-box" open>
+      <summary><h2>Sessions on this desktop <button id="reload-sessions" class="link" type="button">Refresh</button></h2></summary>
+      <p id="sessions-error" class="mute small" hidden></p>
+      <ol id="sessions"></ol>
+    </details>
   </aside>
   <main>
     <div id="empty" class="hint">

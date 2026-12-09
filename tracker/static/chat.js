@@ -272,7 +272,16 @@ document.getElementById("text").addEventListener("keydown", (e) => {
   }
 });
 
-document.getElementById("reload-sessions").addEventListener("click", loadSessions);
+document.getElementById("reload-sessions").addEventListener("click", (e) => {
+  e.preventDefault(); // a click inside the summary would also fold the list
+  loadSessions();
+});
+
+const sessionsBox = document.getElementById("sessions-box");
+sessionsBox.open = localStorage.getItem("sessions-open") !== "0";
+sessionsBox.addEventListener("toggle", () => {
+  localStorage.setItem("sessions-open", sessionsBox.open ? "1" : "0");
+});
 
 // Takes back the waiting messages and puts their text in the box, newest last.
 async function takeBack(id) {

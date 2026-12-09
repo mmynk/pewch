@@ -5,6 +5,12 @@ aside { border-right: 1px solid var(--line); background: var(--card); padding: 1
 aside button { width: 100%; }
 aside h2 { font-size: 12px; font-weight: 600; color: var(--mute); text-transform: uppercase; letter-spacing: .04em; margin: 18px 0 6px; display: flex; justify-content: space-between; align-items: center; }
 aside h2 button.link { width: auto; border: 0; background: none; padding: 0; color: var(--mute); font-size: 12px; text-transform: none; letter-spacing: 0; cursor: pointer; text-decoration: underline; }
+aside summary { list-style: none; cursor: pointer; }
+aside summary::-webkit-details-marker { display: none; }
+aside summary h2::before { content: "▾"; margin-right: 6px; }
+aside details:not([open]) summary h2::before { content: "▸"; }
+aside summary h2 { justify-content: flex-start; gap: 8px; }
+aside summary h2 button.link { margin-left: auto; }
 aside .small { font-size: 12px; margin: 0 0 6px; }
 #chats, #sessions { list-style: none; margin: 0; padding: 0; }
 #chats li, #sessions li { padding: 8px 10px; border-radius: 6px; margin-bottom: 2px; }
