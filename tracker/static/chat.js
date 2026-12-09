@@ -2,6 +2,8 @@
 
 let current = (location.hash.match(/^#(.+)$/) || [])[1] || null;
 let shownCount = -1;
+let sent = [];
+let recall = { index: -1, draft: "" };
 
 function showError(text) {
   const banner = document.getElementById("banner");
@@ -173,6 +175,7 @@ async function loadChat() {
   const running = body.chat.running;
   document.getElementById("cwd").textContent = `Claude reads in ${body.chat.cwd}`;
   const atBottom = nearBottom(log);
+  sent = body.messages.filter((m) => m.role === "user" && !m.text.startsWith("<")).map((m) => m.text);
   const items = body.messages.flatMap(messageEl);
   if (running) items.push(h("div", { id: "working", class: "working" }, "Claude is working..."));
   log.replaceChildren(...items);
@@ -217,6 +220,7 @@ document.getElementById("composer").addEventListener("submit", async (e) => {
     if (!current) current = (await api("/api/chats", {})).id;
     await api(`/api/chats/${current}/messages`, { text });
     box.value = "";
+    recall = { index: -1, draft: "" };
     showError("");
     await open(current);
   } catch (err) {
@@ -224,10 +228,34 @@ document.getElementById("composer").addEventListener("submit", async (e) => {
   }
 });
 
+// Up and Down walk through the messages sent in this chat, as in a terminal. They act only
+// when the caret is on the first or last line, so they still move inside a long message.
+function recallStep(box, step) {
+  if (recall.index === -1) {
+    if (step > 0) return false;
+    recall = { index: sent.length, draft: box.value };
+  }
+  const next = recall.index + step;
+  if (next < 0 || next > sent.length) return false;
+  recall.index = next;
+  box.value = next === sent.length ? recall.draft : sent[next];
+  if (next === sent.length) recall.index = -1;
+  box.setSelectionRange(box.value.length, box.value.length);
+  return true;
+}
+
 document.getElementById("text").addEventListener("keydown", (e) => {
+  const box = e.target;
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
     document.getElementById("composer").requestSubmit();
+  } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
+    const before = box.value.slice(0, box.selectionStart);
+    const after = box.value.slice(box.selectionEnd);
+    const edge = e.key === "ArrowUp" ? !before.includes("\n") : !after.includes("\n");
+    if (edge && recallStep(box, e.key === "ArrowUp" ? -1 : 1)) e.preventDefault();
+  } else if (e.key !== "Shift") {
+    recall.index = -1;
   }
 });
 
