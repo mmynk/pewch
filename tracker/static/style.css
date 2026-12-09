@@ -3,7 +3,7 @@
   --hi: #c2410c; --you: #fff4e5; --ok: #15803d; --warn: #b45309; --bad: #b91c1c; --info: #1d4ed8;
 }
 * { box-sizing: border-box; }
-body { margin: 0; font: 14px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+body { margin: 0; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; color: var(--ink); background: var(--bg); }
 header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
 header h1 { font-size: 16px; margin: 0; }
 .live { color: var(--mute); font-size: 10px; }
