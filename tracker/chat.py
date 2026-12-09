@@ -579,11 +579,15 @@ class ChatRunner:
                 self._fail(chat_id, f"Claude exit {code}. {detail}".strip())
 
     def _handle(self, chat_id: str, live: _Live, line: bytes) -> None:
+        """Applies one event to the chat. A subagent's steps carry parent_tool_use_id; they are
+        not the chat's own turn, so they neither mark it running nor add lines to it."""
         try:
             event = json.loads(line)
         except ValueError:
             return
         kind = event.get("type")
+        if kind in ("assistant", "stream_event") and event.get("parent_tool_use_id"):
+            return
         if kind == "system" and event.get("subtype") == "init" and not live.started:
             live.started = True
             self._store.set_chat_state(chat_id, "running", session_started=True)

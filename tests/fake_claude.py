@@ -11,6 +11,7 @@ more message within 2 seconds, and answers both in the same turn.
 "REPORT" gets a subagent report during its turn, then reads one more message.
 "BGTASK" reports one background task that ends 0.6 seconds after the answer.
 "CRON" calls the tool that schedules a prompt.
+"SUBAGENT" answers, then its background subagent runs a tool 0.3 seconds later.
 After its input closes, the fake waits a little before it exits, as Claude does.
 """
 
@@ -188,6 +189,15 @@ def answer(turn, prompt):
         threading.Timer(0.5, turn_by_itself).start()
     if prompt == "BGTASK":
         threading.Timer(0.6, tasks_end).start()
+    if prompt == "SUBAGENT":
+        threading.Timer(0.3, subagent_step).start()
+
+
+def subagent_step():
+    tool = {"type": "tool_use", "name": "Bash", "input": {"command": "ls"}}
+    emit({"type": "assistant", "parent_tool_use_id": "toolu_1", "message": {"content": [tool]}})
+    text = {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "sub "}}
+    emit({"type": "stream_event", "parent_tool_use_id": "toolu_1", "event": text})
 
 
 def tasks_end():

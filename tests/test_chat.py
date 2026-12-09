@@ -546,3 +546,23 @@ async def test_a_new_runner_keeps_the_scheduled_prompt_it_finds(store, tmp_path)
     await asyncio.sleep(0.4)
     assert "c1" in second._live
     await second.close(keep=False)
+
+
+async def test_a_background_subagent_step_is_not_the_chats_turn(runner, store):
+    store.create_chat("c1")
+    await runner.send("c1", "SUBAGENT")
+    await finish(runner, "c1")
+    await asyncio.sleep(0.6)
+    assert not runner.running("c1")
+    assert store.chat("c1")["state"] == "idle"
+    assert runner.draft("c1") == ""
+    await runner.send("c1", "hello")
+    await finish(runner, "c1")
+    assert roles(store, "c1") == [
+        ("user", "SUBAGENT"),
+        ("tool", "Read /x/note.txt"),
+        ("assistant", "new 1: SUBAGENT"),
+        ("user", "hello"),
+        ("tool", "Read /x/note.txt"),
+        ("assistant", "new 2: hello"),
+    ]
