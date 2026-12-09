@@ -68,8 +68,48 @@ async function loadSessions() {
   }
 }
 
+// Chat id to "was running" at the last list load. Empty until the first load, so a page that
+// opens does not announce turns that ended before it.
+const wasRunning = new Map();
+
+async function announce(chat) {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  if (!document.hidden && chat.id === current) return;
+  const { messages } = await api(`/api/chats/${chat.id}`);
+  const last = [...messages].reverse().find((m) => m.role === "assistant" || m.role === "error");
+  const problem = last && last.role === "error";
+  const note = new Notification(`${problem ? "Claude needs you" : "Claude finished"} · ${chat.title}`, {
+    body: last ? last.text.slice(0, 160) : "",
+    tag: chat.id,
+  });
+  note.onclick = () => { window.focus(); open(chat.id); note.close(); };
+}
+
+function trackTurns(chats) {
+  const first = wasRunning.size === 0;
+  for (const c of chats) {
+    if (!first && wasRunning.get(c.id) && !c.running) announce(c).catch(() => {});
+    wasRunning.set(c.id, c.running);
+  }
+}
+
+function showNotifyButton() {
+  const button = document.getElementById("notify");
+  const supported = "Notification" in window;
+  button.hidden = !supported || Notification.permission === "granted";
+  button.disabled = supported && Notification.permission === "denied";
+  button.textContent = button.disabled ? "Notifications are blocked in the browser" : "Notify me when Claude finishes";
+}
+
+document.getElementById("notify").addEventListener("click", async () => {
+  await Notification.requestPermission();
+  showNotifyButton();
+});
+showNotifyButton();
+
 async function loadList() {
   const body = await api("/api/chats");
+  trackTurns(body.chats);
   if (!current) document.getElementById("cwd").textContent = `New chats read in ${body.cwd}`;
   document.getElementById("chats").replaceChildren(...body.chats.map((c) =>
     h("li", { class: c.id === current ? "on" : "", onclick: () => open(c.id) },

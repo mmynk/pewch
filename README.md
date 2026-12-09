@@ -129,6 +129,12 @@ A chat runs Claude with your normal settings, tools and MCP servers, in auto mod
 (`--permission-mode auto --permission-prompts none`). Nobody sees a permission prompt, so an
 action that needs your approval is refused, and the chat shows it as "Blocked: <tool> <command>".
 
+"Notify me when Claude finishes" asks the browser for permission to notify. Then the page
+shows a notice when a chat's turn ends and you are not looking at that chat: the tab is hidden,
+or another chat is open. A turn that ends with an error or a blocked action says "Claude needs
+you". A click on the notice opens the chat. The page must be open, and the browser treats only
+`https` and `localhost` pages as safe for notices, so open the page through the ssh tunnel.
+
 The sidebar also lists the Claude Code sessions on this desktop: the live ones from
 `claude agents --json`, then the most recent transcripts under `~/.claude/projects`.
 

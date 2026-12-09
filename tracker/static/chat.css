@@ -11,6 +11,8 @@ aside summary h2::before { content: "▾"; margin-right: 6px; }
 aside details:not([open]) summary h2::before { content: "▸"; }
 aside summary h2 { justify-content: flex-start; gap: 8px; }
 aside summary h2 button.link { margin-left: auto; }
+aside button#notify { border: 0; background: none; padding: 6px 0 0; color: var(--mute); text-decoration: underline; cursor: pointer; text-align: left; }
+aside button#notify:disabled { text-decoration: none; cursor: default; }
 aside .small { font-size: 12px; margin: 0 0 6px; }
 #chats, #sessions { list-style: none; margin: 0; padding: 0; }
 #chats li, #sessions li { padding: 8px 10px; border-radius: 6px; margin-bottom: 2px; }
