@@ -1,5 +1,7 @@
 import asyncio
+import base64
 import json
+from pathlib import Path
 
 import pytest
 from conftest import FAKE_CLAUDE, review_state
@@ -8,6 +10,7 @@ from tracker.chat import ChatRunner
 from tracker.plugins import Plugin
 from tracker.sessions import Sessions
 from tracker.sync import Syncer
+from tracker.uploads import Uploads
 from tracker.web import HUB, create_app
 
 ROW = {"id": "a", "name": "A", "reviews": ["PR-1"], "decision": "Ship on Friday?"}
@@ -38,7 +41,8 @@ async def client(aiohttp_client, store, docs, tmp_path):
     chat = ChatRunner(
         store, FAKE_CLAUDE, tmp_path, tmp_path / "run", live_elsewhere=sessions.is_live
     )
-    yield await aiohttp_client(create_app(store, plugins, syncer, chat, sessions))
+    uploads = Uploads(tmp_path / "uploads")
+    yield await aiohttp_client(create_app(store, plugins, syncer, chat, sessions, uploads))
     await chat.close(keep=False)
 
 
@@ -363,3 +367,57 @@ async def test_a_chat_lists_its_background_tasks(client):
     ]
     listed = (await (await client.get("/api/chats")).json())["chats"]
     assert [c["tasks"] for c in listed if c["id"] == chat_id] == [body["chat"]["tasks"]]
+
+
+async def _new_chat(client):
+    return (await (await client.post("/api/chats", data="{}", headers=JSON)).json())["id"]
+
+
+async def _attach(client, chat_id, name, data):
+    body = {"name": name, "data": base64.b64encode(data).decode()}
+    return await client.post(f"/api/chats/{chat_id}/files", json=body)
+
+
+async def test_an_attached_file_is_saved_and_named_in_the_message(client, tmp_path):
+    chat_id = await _new_chat(client)
+    resp = await _attach(client, chat_id, "../shot 1.png", b"\x89PNG")
+    assert resp.status == 201
+    file = await resp.json()
+    path = Path(file["path"])
+    assert (file["name"], file["size"]) == ("shot_1.png", 4)
+    assert path.parent.parent == tmp_path / "uploads" / chat_id
+    assert path.read_bytes() == b"\x89PNG"
+    assert oct(path.stat().st_mode & 0o777) == "0o600"
+    assert oct((tmp_path / "uploads").stat().st_mode & 0o777) == "0o700"
+    body = {"text": "look ", "files": [file["path"]]}
+    assert (await client.post(f"/api/chats/{chat_id}/messages", json=body)).status == 202
+    for _ in range(100):
+        messages = (await (await client.get(f"/api/chats/{chat_id}")).json())["messages"]
+        if messages[-1]["role"] == "assistant":
+            break
+        await asyncio.sleep(0.05)
+    assert messages[0]["text"] == f"look\n\nAttached file: {path}"
+
+
+async def test_a_message_names_only_files_of_its_own_chat(client, tmp_path):
+    one, two = await _new_chat(client), await _new_chat(client)
+    other = (await (await _attach(client, two, "a.txt", b"a")).json())["path"]
+    (tmp_path / "secret.txt").write_text("secret")
+    for path in (other, str(tmp_path / "secret.txt"), f"{tmp_path}/uploads/{one}/../{two}/x"):
+        body = {"text": "read it", "files": [path]}
+        resp = await client.post(f"/api/chats/{one}/messages", json=body)
+        assert (resp.status, await resp.text()) == (400, "a file is not attached to this chat")
+    body = {"text": "x", "files": "a.txt"}
+    assert (await client.post(f"/api/chats/{one}/messages", json=body)).status == 400
+
+
+async def test_an_upload_needs_base64_and_a_size_limit(client, monkeypatch):
+    chat_id = await _new_chat(client)
+    resp = await client.post(
+        f"/api/chats/{chat_id}/files", json={"name": "a", "data": "not base64!"}
+    )
+    assert resp.status == 400
+    monkeypatch.setattr("tracker.uploads.MAX_BYTES", 3)
+    resp = await _attach(client, chat_id, "a", b"four")
+    assert (resp.status, await resp.text()) == (400, "a file can have at most 0 MB")
+    assert (await _attach(client, "nope", "a", b"a")).status == 404

@@ -26,6 +26,7 @@ from .reload import supervise
 from .sessions import Sessions
 from .store import Store
 from .sync import Syncer
+from .uploads import Uploads
 from .web import create_app
 
 HOST = "127.0.0.1"
@@ -148,7 +149,8 @@ def main() -> None:
     sessions = Sessions(args.claude_projects, claude)
     run_dir = args.db.parent / "run"
     chat = ChatRunner(store, claude, args.chat_cwd, run_dir, live_elsewhere=sessions.is_live)
-    app = create_app(store, plugins, syncer, chat, sessions)
+    uploads = Uploads(args.db.parent / "uploads")
+    app = create_app(store, plugins, syncer, chat, sessions, uploads)
 
     async def lifecycle(app: web.Application):
         attached = await chat.attach()

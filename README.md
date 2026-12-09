@@ -132,6 +132,10 @@ session (`--resume`). A process with a background task, a background agent or a 
 prompt does not end, because those run only inside it. At most 4 processes run at a time. A new
 chat ends the oldest idle process with no such work. When there is none, the chat refuses to start.
 
+A file attached to a message goes to `uploads/<chat>/` next to the database, open to your user
+only, at most 20 MB each. The message ends with one `Attached file: <path>` line for each file,
+and Claude reads the file from that path. The tracker never deletes these files.
+
 A chat runs Claude with your normal settings, tools and MCP servers, in auto mode
 (`--permission-mode auto --permission-prompts none`). Nobody sees a permission prompt, so an
 action that needs your approval is refused, and the chat shows it as "Blocked: <tool> <command>".

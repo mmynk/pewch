@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import json
 import uuid
 from pathlib import Path, PurePosixPath
@@ -20,6 +22,7 @@ from .plugins import Plugin
 from .sessions import LiveListError, Sessions, history, title
 from .store import Store
 from .sync import Syncer
+from .uploads import MAX_BYTES, UploadError, Uploads, with_files
 from .view import task_rows
 
 STATIC = Path(__file__).parent / "static"
@@ -41,6 +44,9 @@ HUB: web.AppKey[Hub] = web.AppKey("hub", object)
 DOCS: web.AppKey[dict[str, DocIndex]] = web.AppKey("docs", dict)
 CHAT: web.AppKey[ChatRunner] = web.AppKey("chat", ChatRunner)
 SESSIONS: web.AppKey[Sessions] = web.AppKey("sessions", Sessions)
+UPLOADS: web.AppKey[Uploads] = web.AppKey("uploads", Uploads)
+MAX_BODY = MAX_BYTES * 4 // 3 + 64 * 1024
+"""A file comes as base64 in JSON, which is a third larger than the file."""
 
 
 class Hub:
@@ -348,13 +354,36 @@ async def post_chat_message(request: web.Request) -> web.Response:
     except ValueError:
         raise web.HTTPBadRequest(text="body is not JSON") from None
     text = body.get("text") if isinstance(body, dict) else None
-    if not isinstance(text, str):
-        raise web.HTTPBadRequest(text='body must be {"text": "..."}')
+    files = body.get("files", []) if isinstance(body, dict) else None
+    if not isinstance(text, str) or not isinstance(files, list):
+        raise web.HTTPBadRequest(text='body must be {"text": "...", "files": ["<path>"]}')
+    uploads = request.app[UPLOADS]
+    if not all(isinstance(f, str) and uploads.owns(chat["id"], f) for f in files):
+        raise web.HTTPBadRequest(text="a file is not attached to this chat")
+    text = with_files(text, files)
     try:
         await request.app[CHAT].send(chat["id"], text)
     except ChatError as err:
         raise web.HTTPConflict(text=str(err)) from None
     return web.json_response({"queued": True}, status=202)
+
+
+async def post_chat_file(request: web.Request) -> web.Response:
+    chat = _chat_or_404(request)
+    try:
+        body = await request.json()
+    except ValueError:
+        raise web.HTTPBadRequest(text="body is not JSON") from None
+    name = body.get("name") if isinstance(body, dict) else None
+    data = body.get("data") if isinstance(body, dict) else None
+    if not isinstance(name, str) or not isinstance(data, str):
+        raise web.HTTPBadRequest(text='body must be {"name": "...", "data": "<base64>"}')
+    try:
+        raw = base64.b64decode(data, validate=True)
+        path = request.app[UPLOADS].save(chat["id"], name, raw)
+    except (binascii.Error, UploadError) as err:
+        raise web.HTTPBadRequest(text=str(err)) from None
+    return web.json_response({"path": str(path), "name": path.name, "size": len(raw)}, status=201)
 
 
 async def cancel_queued(request: web.Request) -> web.Response:
@@ -443,8 +472,9 @@ def create_app(
     syncer: Syncer,
     chat: ChatRunner,
     sessions: Sessions,
+    uploads: Uploads,
 ) -> web.Application:
-    app = web.Application(middlewares=[local_only])
+    app = web.Application(middlewares=[local_only], client_max_size=MAX_BODY)
     app.on_response_prepare.append(no_cache_static)
     hub = Hub()
     store.on_change(hub.publish)
@@ -458,6 +488,7 @@ def create_app(
     app[HUB] = hub
     app[CHAT] = chat
     app[SESSIONS] = sessions
+    app[UPLOADS] = uploads
     app.on_shutdown.append(_close_streams)
     app[DOCS] = {name: DocIndex(p.docs_root) for name, p in plugins.items() if p.docs_root}
     app.router.add_get("/", index)
@@ -472,6 +503,7 @@ def create_app(
     app.router.add_post("/api/chats", create_chat)
     app.router.add_get("/api/chats/{chat_id}", get_chat)
     app.router.add_post("/api/chats/{chat_id}/messages", post_chat_message)
+    app.router.add_post("/api/chats/{chat_id}/files", post_chat_file)
     app.router.add_post("/api/chats/{chat_id}/stop", stop_chat)
     app.router.add_post("/api/chats/{chat_id}/queue/cancel", cancel_queued)
     app.router.add_get("/api/sessions", list_sessions)
