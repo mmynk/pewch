@@ -1,0 +1,42 @@
+/* Fonts and colours. A page without the font files falls back to system fonts. */
+@font-face { font-family: "Merriweather"; src: url(fonts/merriweather-normal.woff2) format("woff2"); font-weight: 300 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "Merriweather"; src: url(fonts/merriweather-italic.woff2) format("woff2"); font-weight: 300 900; font-style: italic; font-display: swap; }
+@font-face { font-family: "Instrument Sans"; src: url(fonts/instrument-sans-normal.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url(fonts/jetbrains-mono-normal.woff2) format("woff2"); font-weight: 100 800; font-display: swap; }
+
+/* Each kind and status has one colour. Tints mix from it, so dark mode swaps only the base. */
+:root {
+  --ui: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --read: "Merriweather", Georgia, serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --bg: #f0e9da; --surface: #f8f3e8; --raised: #fcf8ef; --ink: #2a251c; --soft: #463f33;
+  --mute: #807765; --line: #e0d6c2; --line-strong: #cfc2a9; --code-bg: #e9e0cd;
+  --accent: #0d9488; --on-accent: #ffffff;
+  --k-shell: #475569; --k-file: #2563eb; --k-search: #0891b2; --k-agent: #7c3aed;
+  --k-mcp: #db2777; --k-web: #d97706; --k-tool: #64748b;
+  --s-working: #2563eb; --s-done: #16a34a; --s-waiting: #d97706; --s-failed: #dc2626;
+  --tint: 10%; --shadow: 0 1px 2px rgba(40, 30, 10, .05), 0 1px 3px rgba(40, 30, 10, .06);
+  --card: var(--surface); --info: var(--accent); --ok: var(--s-done); --warn: var(--s-waiting); --bad: var(--s-failed);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1f1c17; --surface: #28241d; --raised: #2e2a22; --ink: #eeeae0; --soft: #d3cdbf;
+    --mute: #9d9686; --line: #38332a; --line-strong: #4a4437; --code-bg: #322d24;
+    --accent: #2dd4bf; --on-accent: #10201d;
+    --k-shell: #a3b1c6; --k-file: #7aa7ff; --k-search: #52d4ea; --k-agent: #b69cff;
+    --k-mcp: #f472b6; --k-web: #f5b74d; --k-tool: #9aa6b8;
+    --s-working: #6ea2ff; --s-done: #4ade80; --s-waiting: #fbbf24; --s-failed: #f87171;
+    --tint: 16%; --shadow: none;
+    color-scheme: dark;
+  }
+}
+
+body { font: 14px/1.5 var(--ui); color: var(--ink); background: var(--bg); }
+header { background: var(--surface); border-bottom-color: var(--line); }
+.tabs a.on { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+a { color: var(--accent); }
+button { color: var(--ink); background: var(--raised); border-color: var(--line-strong); }
+button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+code { background: var(--code-bg); }
+.banner { color: var(--s-failed); background: color-mix(in srgb, var(--s-failed) var(--tint), transparent); }
