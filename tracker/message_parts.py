@@ -15,6 +15,7 @@ import textwrap
 from typing import Any
 
 from .markup import safe_html
+from .uploads import ATTACHED
 
 Part = dict[str, Any]
 
@@ -106,12 +107,22 @@ def _task(body: str) -> Part:
     }
 
 
+def _split_files(text: str) -> tuple[str, list[str]]:
+    """Takes the attached-file lines from the end of a message."""
+    lines = text.rstrip().split("\n")
+    paths: list[str] = []
+    while lines and lines[-1].startswith(ATTACHED):
+        paths.insert(0, lines.pop()[len(ATTACHED) :].strip())
+    return "\n".join(lines), paths
+
+
 @functools.lru_cache(maxsize=2048)
 def user_parts(text: str) -> list[Part]:
     """The result is shared between calls, so a caller must not change it."""
     parts: list[Part] = []
     command: Part | None = None
     at = 0
+    text, files = _split_files(text)
     for match in TAG.finditer(text):
         between = text[at : match.start()]
         at = match.end()
@@ -147,4 +158,5 @@ def user_parts(text: str) -> list[Part]:
             parts.append({"kind": "pasted", "text": body.strip("\n")})
     if part := _text(text[at:]):
         parts.append(part)
+    parts += [{"kind": "file", "name": p.rsplit("/", 1)[-1], "path": p} for p in files]
     return parts

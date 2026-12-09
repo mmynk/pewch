@@ -139,3 +139,6 @@ main { display: flex; flex-direction: column; min-height: 0; position: relative;
 .attached .drop { border: 0; background: none; padding: 0 4px; color: var(--mute); font-size: 15px; line-height: 1; }
 .attached .drop:hover { color: var(--ink); }
 .composer .box.drop-here { border-color: var(--accent); border-style: dashed; }
+.msg.user .file { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; margin-top: 8px; padding: 4px 10px 4px 4px; border-radius: 9px; background: var(--surface); border: 1px solid var(--line); font-size: 13px; --c: var(--k-file); }
+.msg.user .file:first-child { margin-top: 0; }
+.msg.user .file .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

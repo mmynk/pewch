@@ -119,3 +119,21 @@ def test_a_subagent_report_shows_the_report_without_its_frame():
             "html": safe_html("SUB-DONE\n- one"),
         }
     ]
+
+
+def test_attached_files_become_file_parts():
+    text = "look at these\n\nAttached file: /u/c1/ab/shot.png\nAttached file: /u/c1/cd/notes.md"
+    assert user_parts(text) == [
+        {"kind": "text", "html": "<p>look at these</p>"},
+        {"kind": "file", "name": "shot.png", "path": "/u/c1/ab/shot.png"},
+        {"kind": "file", "name": "notes.md", "path": "/u/c1/cd/notes.md"},
+    ]
+    assert user_parts("Attached file: /u/a.txt") == [
+        {"kind": "file", "name": "a.txt", "path": "/u/a.txt"}
+    ]
+
+
+def test_an_attached_line_inside_the_text_stays_text():
+    assert user_parts("Attached file: /u/a.txt\nis the one") == [
+        {"kind": "text", "html": "<p>Attached file: /u/a.txt<br>\nis the one</p>"}
+    ]

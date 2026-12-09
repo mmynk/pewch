@@ -157,6 +157,7 @@ function partEls(m) {
   };
   for (const p of m.parts) {
     if (p.kind === "text") own(htmlEl("div", { class: "md" }, p.html));
+    else if (p.kind === "file") own(h("div", { class: "file", title: p.path }, icon("file"), h("span", { class: "name" }, p.name)));
     else if (p.kind === "pasted") {
       own(fold("pasted", `Pasted text · ${lines(p.text)}`, h("pre", {}, p.text)));
     } else {
