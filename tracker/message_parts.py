@@ -11,6 +11,7 @@ from __future__ import annotations
 import functools
 import json
 import re
+import textwrap
 from typing import Any
 
 from .markup import safe_html
@@ -20,7 +21,7 @@ Part = dict[str, Any]
 TAG = re.compile(
     r"<(?P<tag>command-name|command-message|command-args|local-command-stdout|"
     r"local-command-stderr|bash-input|bash-stdout|bash-stderr|teammate-message|"
-    r"task-notification|pasted_content)(?P<attrs>(?:\s+[\w-]+=\"[^\"]*\")*)\s*>"
+    r"cross-session-message|agent-message|task-notification|pasted_content)(?P<attrs>(?:\s+[\w-]+=\"[^\"]*\")*)\s*>"
     r"(?P<body>.*?)</(?P=tag)>",
     re.DOTALL,
 )
@@ -28,6 +29,14 @@ ATTR = re.compile(r'([\w-]+)="([^"]*)"')
 CHILD = re.compile(r"<(?P<tag>[\w-]+)>(?P<body>.*?)</(?P=tag)>", re.DOTALL)
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]|\[[0-9;]*m")
 PEER_INTRO = "Another Claude session sent a message:"
+PEER_SENDER = {
+    "teammate-message": "teammate_id",
+    "cross-session-message": "from-name",
+    "agent-message": "from",
+}
+"""Each tag that wraps a message from another session, and the attribute that names its sender."""
+REPORT_START = "The report follows:"
+"""Claude Code puts a frame before a subagent's report, and indents each line of the report."""
 PEER_NOTE = "This came from another Claude session"
 """Claude Code adds this note for the model after a message from another session."""
 INTERRUPTED = {"[Request interrupted by user]", "[Request interrupted by user for tool use]"}
@@ -55,10 +64,13 @@ def _text(text: str) -> Part | None:
     return {"kind": "text", "html": safe_html(text)}
 
 
-def _teammate(attrs: dict[str, str], body: str) -> Part:
+def _teammate(tag: str, attrs: dict[str, str], body: str) -> Part:
     body = body.strip()
-    sender = attrs.get("teammate_id", "another session")
+    sender = attrs.get(PEER_SENDER[tag]) or "another session"
     summary = attrs.get("summary", "")
+    if tag == "agent-message" and REPORT_START in body:
+        body = textwrap.dedent(body.split(REPORT_START, 1)[1].strip("\n")).strip()
+        summary = summary or "Report"
     data: Any = None
     if body.startswith("{"):
         try:
@@ -105,7 +117,7 @@ def user_parts(text: str) -> list[Part]:
         at = match.end()
         tag, body = match["tag"], match["body"]
         attrs = dict(ATTR.findall(match["attrs"] or ""))
-        peer_intro = tag == "teammate-message" and between.strip() == PEER_INTRO
+        peer_intro = tag in PEER_SENDER and between.strip() == PEER_INTRO
         if not peer_intro and (part := _text(between)):
             parts.append(part)
             command = None
@@ -127,8 +139,8 @@ def user_parts(text: str) -> list[Part]:
                 parts.append({"kind": "output", "label": OUTPUT_LABELS[tag], "text": output})
         elif tag == "bash-input":
             parts.append({"kind": "bash", "text": body.strip()})
-        elif tag == "teammate-message":
-            parts.append(_teammate(attrs, body))
+        elif tag in PEER_SENDER:
+            parts.append(_teammate(tag, attrs, body))
         elif tag == "task-notification":
             parts.append(_task(body))
         elif tag == "pasted_content":
