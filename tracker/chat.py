@@ -115,6 +115,9 @@ class _Live:
     draft: str = ""
     draft_due: bool = False
     turn_error: str = ""
+    held: list[tuple[str, str]] = field(default_factory=list)
+    """Messages sent during a turn that Claude does not have yet, as (id, text). The user can
+    still cancel them. They go to Claude when it starts its next tool, or when the turn ends."""
     unread: deque[str | None] = field(default_factory=deque)
     """One entry per message Claude has not read yet. A message sent during a turn keeps its
     text here, and goes into the chat when Claude reads it; any other entry is None."""
@@ -150,6 +153,7 @@ class ChatRunner:
         self._draft_listeners: list[DraftListener] = []
         self._queue_listeners: list[Callable[[str], None]] = []
         self._requests = 0
+        self._queue_ids = 0
         self._starting = asyncio.Lock()
 
     @property
@@ -164,10 +168,26 @@ class ChatRunner:
         """Calls listener(chat_id, text) with the answer so far, at most every DRAFT_EVERY_S."""
         self._draft_listeners.append(listener)
 
-    def queued(self, chat_id: str) -> list[str]:
-        """Messages sent during a turn that Claude has not read yet, oldest first."""
+    def queued(self, chat_id: str) -> list[dict[str, Any]]:
+        """Messages sent during a turn that Claude has not read yet, oldest first. A message
+        that Claude does not have yet can still be cancelled."""
         live = self._live.get(chat_id)
-        return [t for t in live.unread if t is not None] if live and live.busy else []
+        if live is None or not live.busy:
+            return []
+        sent = [{"id": None, "text": t, "cancellable": False} for t in live.unread if t]
+        held = [{"id": i, "text": t, "cancellable": True} for i, t in live.held]
+        return sent + held
+
+    def cancel_queued(self, chat_id: str, queue_id: str | None = None) -> list[str]:
+        """Takes back held messages: the one with queue_id, or all. Returns their text."""
+        live = self._live.get(chat_id)
+        if live is None:
+            return []
+        taken = [t for i, t in live.held if queue_id in (None, i)]
+        live.held = [(i, t) for i, t in live.held if queue_id not in (None, i)]
+        if taken:
+            self._notify_queue(chat_id)
+        return taken
 
     def on_queue(self, listener: Callable[[str], None]) -> None:
         """Calls listener(chat_id) when a message joins the queue of a busy chat."""
@@ -201,25 +221,22 @@ class ChatRunner:
                 live = await self._start(self._store.chat(chat_id) or chat)
             assert live.proc.stdin
             live.disarm("idle")
-            queued = live.busy
-            live.unread.append(text if queued else None)
-            if not queued:
-                self._begin_turn(live)
-        if queued:
-            self._notify_queue(chat_id)
-        else:
-            self._store.add_chat_message(chat_id, "user", text)
-            self._store.set_chat_state(chat_id, "running")
-        try:
-            live.proc.stdin.write(user_line(text))
-            await live.proc.stdin.drain()
-        except (BrokenPipeError, ConnectionResetError):
-            self._kill(live)
+            if live.busy:
+                self._queue_ids += 1
+                live.held.append((f"q{self._queue_ids}", text))
+                self._notify_queue(chat_id)
+                return
+            live.unread.append(None)
+            self._begin_turn(live)
+        self._store.add_chat_message(chat_id, "user", text)
+        self._store.set_chat_state(chat_id, "running")
+        self._write(live, user_line(text))
 
     async def stop(self, chat_id: str) -> None:
         live = self._live.get(chat_id)
         if live is None or not live.busy or live.stopping or live.proc.stdin is None:
             return
+        live.held.clear()
         live.stopping = True
         self._requests += 1
         live.arm("stop", STOP_GRACE_S, lambda: self._kill(live))
@@ -348,6 +365,7 @@ class ChatRunner:
                     self._set_draft(chat_id, live, "")
                 elif block.get("type") == "tool_use":
                     self._store.add_chat_message(chat_id, "tool", tool_line(block))
+                    self._deliver_held(chat_id, live)
         elif kind == "user" and event.get("isReplay"):
             if live.unread and (text := live.unread.popleft()) is not None:
                 self._store.add_chat_message(chat_id, "user", text)
@@ -376,12 +394,34 @@ class ChatRunner:
                 if text is not None:
                     self._store.add_chat_message(chat_id, "user", text)
             live.unread.clear()
+        else:
+            self._deliver_held(chat_id, live)
         if live.unread:
             self._begin_turn(live)
             return
         live.busy, live.stopping = False, False
         self._store.set_chat_state(chat_id, "idle")
         live.arm("idle", self._idle_s, lambda: self._retire(live))
+
+    def _write(self, live: _Live, line: bytes) -> None:
+        """Queues bytes on Claude's input. The pipe buffer holds them; a dead pipe kills Claude."""
+        stdin = live.proc.stdin
+        if stdin is None or stdin.is_closing():
+            self._kill(live)
+            return
+        try:
+            stdin.write(line)
+        except (BrokenPipeError, ConnectionResetError):
+            self._kill(live)
+
+    def _deliver_held(self, chat_id: str, live: _Live) -> None:
+        if not live.held:
+            return
+        for _, text in live.held:
+            live.unread.append(text)
+            self._write(live, user_line(text))
+        live.held.clear()
+        self._notify_queue(chat_id)
 
     def _notify_queue(self, chat_id: str) -> None:
         for listener in self._queue_listeners:

@@ -336,3 +336,17 @@ async def wait_idle(client, chat_id):
             return body
         await asyncio.sleep(0.05)
     raise AssertionError("chat did not finish")
+
+
+async def test_a_waiting_message_can_be_taken_back(client):
+    chat_id = (await (await client.post("/api/chats", data="{}", headers=JSON)).json())["id"]
+    await client.post(f"/api/chats/{chat_id}/messages", json={"text": "SLOW"})
+    await client.post(f"/api/chats/{chat_id}/messages", json={"text": "later"})
+    body = await (await client.get(f"/api/chats/{chat_id}")).json()
+    assert body["chat"]["queued"] == [{"id": "q1", "text": "later", "cancellable": True}]
+    resp = await client.post(f"/api/chats/{chat_id}/queue/cancel", json={"id": "q1"})
+    assert await resp.json() == {"texts": ["later"]}
+    resp = await client.post(f"/api/chats/{chat_id}/queue/cancel", json={"id": "q1"})
+    assert resp.status == 409
+    assert (await client.post(f"/api/chats/{chat_id}/queue/cancel", json={"id": 1})).status == 400
+    await client.post(f"/api/chats/{chat_id}/stop", json={})

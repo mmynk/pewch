@@ -73,7 +73,7 @@ main { display: flex; flex-direction: column; min-height: 0; }
 .msg.tool::before { content: "\25B8  "; }
 .msg.error { color: var(--bad); background: #fee2e2; padding: 8px 12px; border-radius: 8px; }
 .msg.user.queued { opacity: .55; white-space: pre-wrap; }
-.msg.user.queued::after { content: "waiting"; display: block; font-size: 11px; margin-top: 4px; opacity: .8; }
+.msg.user.queued .note { display: block; font-size: 11px; margin-top: 4px; opacity: .8; }
 .working { color: var(--mute); font-style: italic; }
 .composer { border-top: 1px solid var(--line); background: var(--card); padding: 12px 24px; }
 .composer textarea { width: 100%; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; resize: vertical; }

@@ -4,6 +4,7 @@ let current = (location.hash.match(/^#(.+)$/) || [])[1] || null;
 let shownCount = -1;
 let sent = [];
 let recall = { index: -1, draft: "" };
+let held = [];
 
 function showError(text) {
   const banner = document.getElementById("banner");
@@ -178,14 +179,18 @@ async function loadChat() {
   sent = body.messages.filter((m) => m.role === "user" && !m.text.startsWith("<")).map((m) => m.text);
   const items = body.messages.flatMap(messageEl);
   if (running) items.push(h("div", { id: "working", class: "working" }, "Claude is working..."));
-  for (const text of body.chat.queued) {
-    items.push(h("div", { class: "msg user queued", title: "Claude reads this at its next step." }, text));
+  held = body.chat.queued.filter((q) => q.cancellable);
+  for (const q of body.chat.queued) {
+    const note = q.cancellable ? "waiting · Up edits it, Esc cancels it" : "sent · Claude reads it at its next step";
+    items.push(h("div", { class: "msg user queued" }, q.text, h("span", { class: "note" }, note)));
   }
   log.replaceChildren(...items);
   showDraft(body.draft);
   if (atBottom || body.messages.length !== shownCount) log.scrollTop = log.scrollHeight;
   shownCount = body.messages.length;
-  document.getElementById("stop").hidden = !running;
+  const stop = document.getElementById("stop");
+  stop.hidden = !running;
+  stop.textContent = held.length ? "Cancel queued" : "Stop";
   const branch = body.chat.fork_from && !body.chat.session_started;
   document.getElementById("state").textContent = branch
     ? "Branch: your first message starts a copy of the session."
@@ -251,6 +256,12 @@ document.getElementById("text").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
     document.getElementById("composer").requestSubmit();
+  } else if (e.key === "Escape" && document.getElementById("stop").hidden === false) {
+    e.preventDefault();
+    cancel();
+  } else if (e.key === "ArrowUp" && !box.value && held.length) {
+    e.preventDefault();
+    takeBack(held[held.length - 1].id).catch((err) => showError(err.message));
   } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
     const before = box.value.slice(0, box.selectionStart);
     const after = box.value.slice(box.selectionEnd);
@@ -263,7 +274,30 @@ document.getElementById("text").addEventListener("keydown", (e) => {
 
 document.getElementById("reload-sessions").addEventListener("click", loadSessions);
 
-document.getElementById("stop").addEventListener("click", () => current && api(`/api/chats/${current}/stop`, {}));
+// Takes back the waiting messages and puts their text in the box, newest last.
+async function takeBack(id) {
+  const { texts } = await api(`/api/chats/${current}/queue/cancel`, id ? { id } : {});
+  if (!texts.length) return false;
+  const box = document.getElementById("text");
+  box.value = [...texts, box.value].filter(Boolean).join("\n\n");
+  box.focus();
+  box.setSelectionRange(box.value.length, box.value.length);
+  await loadChat();
+  return true;
+}
+
+// With messages waiting, cancel takes them back. With none, it stops Claude.
+async function cancel() {
+  if (!current) return;
+  try {
+    if (held.length && await takeBack()) return;
+    await api(`/api/chats/${current}/stop`, {});
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+document.getElementById("stop").addEventListener("click", cancel);
 
 const events = new EventSource("/api/events");
 reloadOnRestart(events);

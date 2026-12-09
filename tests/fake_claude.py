@@ -4,8 +4,9 @@ Each reply names the session mode and the turn number, so a test sees which proc
 `agents --json` prints FAKE_CLAUDE_AGENTS. "WHERE" answers with the working folder.
 "FAIL" ends with an error result. "NOLOGIN" sends Claude Code's own login notice.
 "CRASH" exits 2 with no result. "SLOW" streams until an interrupt arrives.
-"DEAF" streams and ignores the interrupt. "WAIT" reads one more message within 2 seconds
-and answers both in the same turn. "SLOWER" streams its answer slowly.
+"DEAF" streams and ignores the interrupt. "WAIT" starts a second tool after 0.6 seconds, reads one
+more message within 2 seconds, and answers both in the same turn.
+"SLOWER" streams its answer slowly.
 After its input closes, the fake waits a little before it exits, as Claude does.
 """
 
@@ -126,6 +127,8 @@ def answer(turn, prompt):
     emit({"type": "assistant", "message": {"content": [{"type": "thinking", "thinking": "."}]}})
     reply = f"{mode} {turn}: {prompt}"
     if prompt == "WAIT":
+        time.sleep(0.6)
+        emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Glob"}]}})
         reply = f"{mode} {turn}: WAIT + " + " + ".join(wait_for_more())
     if prompt == "WHERE":
         reply = f"{mode} {turn}: {os.getcwd()}"

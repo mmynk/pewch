@@ -356,6 +356,21 @@ async def post_chat_message(request: web.Request) -> web.Response:
     return web.json_response({"queued": True}, status=202)
 
 
+async def cancel_queued(request: web.Request) -> web.Response:
+    chat = _chat_or_404(request)
+    try:
+        body = await request.json()
+    except ValueError:
+        raise web.HTTPBadRequest(text="body is not JSON") from None
+    queue_id = body.get("id") if isinstance(body, dict) else None
+    if queue_id is not None and not isinstance(queue_id, str):
+        raise web.HTTPBadRequest(text='body must be {} or {"id": "..."}')
+    texts = request.app[CHAT].cancel_queued(chat["id"], queue_id)
+    if queue_id is not None and not texts:
+        raise web.HTTPConflict(text="Claude already has this message")
+    return web.json_response({"texts": texts})
+
+
 async def stop_chat(request: web.Request) -> web.Response:
     chat = _chat_or_404(request)
     await request.app[CHAT].stop(chat["id"])
@@ -457,6 +472,7 @@ def create_app(
     app.router.add_get("/api/chats/{chat_id}", get_chat)
     app.router.add_post("/api/chats/{chat_id}/messages", post_chat_message)
     app.router.add_post("/api/chats/{chat_id}/stop", stop_chat)
+    app.router.add_post("/api/chats/{chat_id}/queue/cancel", cancel_queued)
     app.router.add_get("/api/sessions", list_sessions)
     app.router.add_post("/api/sessions/{session_id}/continue", continue_session)
     app.router.add_post("/api/sessions/{session_id}/branch", branch_session)

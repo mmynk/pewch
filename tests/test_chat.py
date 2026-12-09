@@ -112,11 +112,7 @@ async def test_stop_interrupts_the_turn_and_keeps_the_process(runner, store):
     with pytest.raises(ChatError, match="stopping"):
         await runner.send("c1", "more")
     await finish(runner, "c1")
-    assert roles(store, "c1")[-3:] == [
-        ("assistant", "tick tick"),
-        ("error", "Stopped."),
-        ("user", "queued before the stop"),
-    ]
+    assert roles(store, "c1")[-2:] == [("assistant", "tick tick"), ("error", "Stopped.")]
     await runner.send("c1", "after")
     await finish(runner, "c1")
     assert roles(store, "c1")[-1] == ("assistant", "new 2: after")
@@ -130,8 +126,8 @@ async def test_a_message_during_a_turn_is_read_in_that_turn(runner, store):
     assert runner.running("c1")
     await finish(runner, "c1")
     assert roles(store, "c1")[-1] == ("assistant", "new 1: WAIT + and this")
-    assert [r for r, _ in roles(store, "c1")] == ["user", "tool", "user", "assistant"]
-    assert roles(store, "c1")[2] == ("user", "and this")
+    assert [r for r, _ in roles(store, "c1")] == ["user", "tool", "tool", "user", "assistant"]
+    assert roles(store, "c1")[3] == ("user", "and this")
 
 
 async def test_a_message_after_the_last_step_gets_its_own_turn(runner, store, monkeypatch):
@@ -144,7 +140,7 @@ async def test_a_message_after_the_last_step_gets_its_own_turn(runner, store, mo
     await runner.send("c1", "SLOWER")
     await until(lambda: runner.draft("c1"), "the first words")
     await runner.send("c1", "next")
-    assert runner.queued("c1") == ["next"]
+    assert runner.queued("c1") == [{"id": "q1", "text": "next", "cancellable": True}]
     assert "next" not in [t for _, t in roles(store, "c1")]
     await finish(runner, "c1")
     assert [m for m in roles(store, "c1") if m[0] == "assistant"] == [
@@ -154,6 +150,31 @@ async def test_a_message_after_the_last_step_gets_its_own_turn(runner, store, mo
     assert runner.queued("c1") == []
     assert store.chat("c1")["state"] == "idle"
     assert states.index("idle") == len(states) - 1
+
+
+async def test_a_held_message_can_be_taken_back(runner, store):
+    store.create_chat("c1")
+    await runner.send("c1", "SLOW")
+    await until(lambda: runner.draft("c1"), "the first words")
+    await runner.send("c1", "one")
+    await runner.send("c1", "two")
+    assert runner.cancel_queued("c1", "q2") == ["two"]
+    assert runner.cancel_queued("c1", "q2") == []
+    assert [q["text"] for q in runner.queued("c1")] == ["one"]
+    assert runner.cancel_queued("c1") == ["one"]
+    await runner.stop("c1")
+    await finish(runner, "c1")
+    assert "one" not in [t for _, t in roles(store, "c1")]
+
+
+async def test_a_delivered_message_cannot_be_taken_back(runner, store):
+    store.create_chat("c1")
+    await runner.send("c1", "WAIT")
+    await runner.send("c1", "late")
+    await until(lambda: not runner.queued("c1") or not runner.queued("c1")[0]["cancellable"])
+    assert runner.cancel_queued("c1") == []
+    await finish(runner, "c1")
+    assert roles(store, "c1")[-1] == ("assistant", "new 1: WAIT + late")
 
 
 async def test_stop_kills_a_process_that_ignores_the_interrupt(runner, store, monkeypatch):
