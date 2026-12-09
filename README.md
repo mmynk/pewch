@@ -21,16 +21,22 @@ database (`--log-file` sets another path). The file leaves out the request log.
 The tracker starts each chat in its own process group and stops the whole group, so a
 wrapper shell cannot leave Claude running.
 
-The server listens on `127.0.0.1:8765` only. To open it from a laptop, start a tunnel and
-open <http://localhost:8765>:
+The server listens on a Unix socket, `$XDG_RUNTIME_DIR/tracker/tracker.sock`. Its folder is
+open to your user only, so no other account on the desktop can reach the tracker. That
+matters because a chat runs Claude as you. To open it from a laptop, forward a local port to
+the socket and open <http://localhost:8765>:
 
 ```sh
-ssh -L 8765:127.0.0.1:8765 <host>
+ssh -L 8765:/run/user/<uid>/tracker/tracker.sock <host>
 ```
+
+`<uid>` is the output of `id -u` on the desktop. `--port` adds TCP on 127.0.0.1,
+which every local account can reach; use it only on a desktop that no one else uses.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--port` | `8765` | Port on 127.0.0.1. |
+| `--socket` | `$XDG_RUNTIME_DIR/tracker/tracker.sock` | Unix socket. The tracker makes its folder private. |
+| `--port` | off | Also listen on this port on 127.0.0.1. Every local account can reach it. |
 | `--db` | `~/.local/share/tracker/tracker.db` | SQLite file. Keep it out of the repo. |
 | `--interval` | `300` | Seconds between syncs. "Refresh now" starts one at once. |
 | `--mcp-command` | `docs-mcp` | Command that starts the MCP server. |
@@ -62,7 +68,8 @@ flowchart LR
 Send rows to the import endpoint. `GET /api/format` gives the full format.
 
 ```sh
-curl -s http://127.0.0.1:8765/api/import -H "Content-Type: application/json" -d '{
+curl -s --unix-socket "$XDG_RUNTIME_DIR/tracker/tracker.sock" http://localhost/api/import \
+  -H "Content-Type: application/json" -d '{
   "project": "demo",
   "tasks": [{
     "id": "retry-limit",

@@ -1,0 +1,42 @@
+import os
+import socket
+import stat
+
+import pytest
+
+from tracker.__main__ import HOST, listen_args, prepare_socket
+
+
+def test_the_default_listens_only_on_the_socket(tmp_path):
+    assert listen_args(tmp_path / "t.sock", None) == {"path": str(tmp_path / "t.sock")}
+    assert listen_args(tmp_path / "t.sock", 8765) == {
+        "path": str(tmp_path / "t.sock"),
+        "host": "127.0.0.1",
+        "port": 8765,
+    }
+    assert HOST == "127.0.0.1"
+
+
+def test_the_socket_folder_is_private(tmp_path):
+    folder = tmp_path / "run" / "tracker"
+    folder.mkdir(parents=True, mode=0o755)
+    prepare_socket(folder / "t.sock")
+    assert stat.S_IMODE(os.stat(folder).st_mode) == 0o700
+
+
+def test_a_socket_left_by_a_stopped_server_is_removed(tmp_path):
+    path = tmp_path / "t.sock"
+    with socket.socket(socket.AF_UNIX) as old:
+        old.bind(str(path))
+    prepare_socket(path)
+    assert not path.exists()
+
+
+def test_a_running_server_is_not_replaced(tmp_path):
+    path = tmp_path / "t.sock"
+    with socket.socket(socket.AF_UNIX) as live:
+        live.bind(str(path))
+        live.listen()
+        with pytest.raises(SystemExit, match="another tracker listens"):
+            prepare_socket(path)
+    assert path.exists()

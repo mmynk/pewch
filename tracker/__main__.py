@@ -1,4 +1,8 @@
-"""Start the tracker: `tracker --db PATH`. It listens on 127.0.0.1 only."""
+"""Start the tracker: `tracker --db PATH`.
+
+It listens on a Unix socket in a folder that only this user can open, so no other account on
+the host can reach it. TCP on 127.0.0.1 is opt-in with --port: any local account can reach that.
+"""
 
 from __future__ import annotations
 
@@ -6,6 +10,7 @@ import argparse
 import logging
 import os
 import shlex
+import socket
 import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -40,6 +45,34 @@ def log_to_file(path: Path) -> None:
     logging.info("log file: %s", path)
 
 
+def default_socket() -> Path:
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    base = Path(runtime) if runtime else Path.home() / ".local" / "state"
+    return base / "tracker" / "tracker.sock"
+
+
+def prepare_socket(path: Path) -> None:
+    """Makes the socket folder private, and removes a socket that a stopped server left."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    os.chmod(path.parent, 0o700)
+    if not path.is_socket():
+        return
+    with socket.socket(socket.AF_UNIX) as probe:
+        try:
+            probe.connect(str(path))
+        except (ConnectionRefusedError, FileNotFoundError):
+            path.unlink()
+            return
+    raise SystemExit(f"another tracker listens on {path}")
+
+
+def listen_args(sock: Path, port: int | None) -> dict[str, object]:
+    """The listen options for web.run_app. TCP binds 127.0.0.1 and only when a port is given."""
+    if port is None:
+        return {"path": str(sock)}
+    return {"path": str(sock), "host": HOST, "port": port}
+
+
 def default_db() -> Path:
     base = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
     return Path(base) / "tracker" / "tracker.db"
@@ -51,7 +84,17 @@ def default_chat_cwd() -> Path:
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="tracker", description=__doc__)
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument(
+        "--socket",
+        type=Path,
+        default=default_socket(),
+        help="Unix socket to listen on; its folder is made private to this user",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        help="also listen on this TCP port on 127.0.0.1; every local account can reach it",
+    )
     parser.add_argument("--db", type=Path, default=default_db())
     parser.add_argument("--interval", type=float, default=300.0, help="seconds between syncs")
     parser.add_argument(
@@ -116,10 +159,15 @@ def main() -> None:
 
     app.cleanup_ctx.append(lifecycle)
     logging.info("projects: %s; db: %s", ", ".join(plugins), args.db)
+    os.umask(0o077)
+    prepare_socket(args.socket)
+    if args.port is not None:
+        logging.warning(
+            "also listening on %s:%d; every local account can reach it", HOST, args.port
+        )
     web.run_app(
         app,
-        host=HOST,
-        port=args.port,
+        **listen_args(args.socket, args.port),
         shutdown_timeout=5,
         print=lambda line: logging.info("%s", line),
     )
