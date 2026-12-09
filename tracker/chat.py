@@ -32,6 +32,12 @@ LINE_LIMIT = 16 * 1024 * 1024
 DRAFT_EVERY_S = 0.15
 STOP_GRACE_S = 10.0
 EXIT_GRACE_S = 5.0
+NOT_LOGGED_IN = "Not logged in"
+LOGIN_HINT = (
+    "The tracker starts Claude without the settings your shell adds. Start the tracker with "
+    "a --claude-command, or set TRACKER_CLAUDE_COMMAND, that loads them. With fish: "
+    "--claude-command \"fish -c 'claude $argv' --\". See Run in the README."
+)
 SYNTHETIC_MODEL = "<synthetic>"
 """Claude Code writes its own notices, such as a login failure, as messages from this model."""
 
@@ -315,8 +321,11 @@ class ChatRunner:
                 if block.get("type") == "text" and block.get("text", "").strip():
                     if synthetic:
                         live.turn_error = block["text"]
+                        log.warning("chat %s: Claude Code says: %s", chat_id, block["text"][:500])
                     role = "error" if synthetic else "assistant"
                     self._store.add_chat_message(chat_id, role, block["text"])
+                    if synthetic and block["text"].startswith(NOT_LOGGED_IN):
+                        self._store.add_chat_message(chat_id, "error", LOGIN_HINT)
                     self._set_draft(chat_id, live, "")
                 elif block.get("type") == "tool_use":
                     self._store.add_chat_message(chat_id, "tool", tool_line(block))
@@ -331,6 +340,7 @@ class ChatRunner:
         if result.get("is_error"):
             text = "Stopped." if stopped else str(result.get("result") or result.get("subtype"))
             if text != live.turn_error:
+                log.warning("chat %s: turn failed: %s", chat_id, text[:500])
                 self._store.add_chat_message(chat_id, "error", text[:2000])
         self._store.set_chat_state(chat_id, "idle")
         live.arm("idle", self._idle_s, lambda: self._retire(live))

@@ -18,6 +18,12 @@ uv run tracker --db ~/tracker/tracker.db --reload \
   --claude-command "fish -c 'claude \$argv' --"
 ```
 
+To keep that choice for every start, set it once in fish:
+`set -Ux TRACKER_CLAUDE_COMMAND "fish -c 'claude \$argv' --"`. The option overrides the variable.
+
+Warnings and errors, such as a failed chat turn, also go to `tracker.log` next to the
+database (`--log-file` sets another path). The file leaves out the request log.
+
 The tracker starts each chat in its own process group and stops the whole group, so a
 wrapper shell cannot leave Claude running.
 

@@ -7,6 +7,7 @@ import logging
 import os
 import shlex
 import sys
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from aiohttp import web
@@ -24,6 +25,19 @@ from .web import create_app
 
 HOST = "127.0.0.1"
 READ_TOOLS = (REVIEW_TOOL, "GetTicket", "ListTickets")
+
+
+LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+
+
+def log_to_file(path: Path) -> None:
+    """Keeps every record except the request log, in at most 4 files of 5 MB."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handler = RotatingFileHandler(path, maxBytes=5 * 1024 * 1024, backupCount=3)
+    handler.setFormatter(logging.Formatter(LOG_FORMAT))
+    handler.addFilter(lambda record: record.name != "aiohttp.access")
+    logging.getLogger().addHandler(handler)
+    logging.info("log file: %s", path)
 
 
 def default_db() -> Path:
@@ -52,7 +66,15 @@ def main() -> None:
         help="folder where chat sessions run; Claude reads files from here",
     )
     parser.add_argument(
-        "--claude-command", default="claude", help="command that starts Claude Code"
+        "--claude-command",
+        default=os.environ.get("TRACKER_CLAUDE_COMMAND", "claude"),
+        help="command that starts Claude Code, split like a shell line; default "
+        "$TRACKER_CLAUDE_COMMAND or claude",
+    )
+    parser.add_argument(
+        "--log-file",
+        type=Path,
+        help="file for warnings and errors; default tracker.log next to the database",
     )
     parser.add_argument(
         "--claude-projects",
@@ -66,12 +88,11 @@ def main() -> None:
         help="restart the server when the tracker source changes; open pages reload too",
     )
     args = parser.parse_args()
-    logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
-    )
+    logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
     if args.reload:
         supervise([a for a in sys.argv[1:] if a != "--reload"])
         return
+    log_to_file(args.log_file or args.db.parent / "tracker.log")
 
     store = Store(args.db)
     plugins = discover()

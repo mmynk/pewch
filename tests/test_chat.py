@@ -153,6 +153,7 @@ async def test_a_claude_code_notice_shows_once_as_an_error(runner, store):
     assert roles(store, "c1") == [
         ("user", "NOLOGIN"),
         ("error", "Not logged in · Please run /login"),
+        ("error", chat_mod.LOGIN_HINT),
     ]
 
 
