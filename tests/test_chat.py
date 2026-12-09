@@ -55,6 +55,9 @@ def test_input_lines_match_the_stream_json_protocol():
 def test_tool_line_names_the_target():
     assert tool_line({"name": "Grep", "input": {"pattern": "alpha", "path": "/w"}}) == "Grep alpha"
     assert tool_line({"name": "Glob", "input": {}}) == "Glob"
+    bash = {"name": "Bash", "input": {"command": "ls -la\npwd", "description": "List files"}}
+    assert tool_line(bash) == "Bash List files"
+    assert tool_line({"name": "Bash", "input": {"command": "ls -la\npwd"}}) == "Bash ls -la"
 
 
 async def test_one_process_answers_every_message_in_a_chat(runner, store):

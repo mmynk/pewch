@@ -74,12 +74,74 @@ async function loadList() {
       h("div", { class: "when" }, c.running ? h("span", { class: "busy" }, "working · ") : null, ago(c.updated_at)))));
 }
 
-function messageEl(m) {
-  const el = h("div", { class: `msg ${m.role}`, title: m.at });
-  // The server builds html with a tag allowlist, and the page CSP blocks any script in it.
-  if (m.html !== undefined) el.innerHTML = m.html;
-  else el.textContent = m.text;
+// Each "html" value comes from the server's Markdown renderer, which escapes raw HTML.
+// The page CSP also blocks any script in it.
+function htmlEl(tag, attrs, html) {
+  const el = h(tag, attrs);
+  el.innerHTML = html;
   return el;
+}
+
+function lineCount(text) {
+  return text.split("\n").length;
+}
+
+function lines(text) {
+  const n = lineCount(text);
+  return n === 1 ? "1 line" : `${n} lines`;
+}
+
+function fold(cls, summary, body, open) {
+  const el = h("details", { class: `fold ${cls}` }, h("summary", {}, summary), body);
+  el.open = Boolean(open);
+  return el;
+}
+
+const STATUS_CLASS = { completed: "ok", failed: "bad", killed: "bad", stopped: "bad" };
+
+function partEls(m) {
+  const out = [];
+  let bubble = null;
+  const own = (el) => {
+    if (!bubble) {
+      bubble = h("div", { class: "msg user", title: m.at });
+      out.push(bubble);
+    }
+    bubble.append(el);
+  };
+  for (const p of m.parts) {
+    if (p.kind === "text") own(htmlEl("div", { class: "md" }, p.html));
+    else if (p.kind === "pasted") {
+      own(fold("pasted", `Pasted text · ${lines(p.text)}`, h("pre", {}, p.text)));
+    } else {
+      bubble = null;
+      if (p.kind === "command" || p.kind === "bash") {
+        const label = p.kind === "bash" ? `! ${p.text}` : [p.name, p.args].filter(Boolean).join(" ");
+        out.push(h("div", { class: "event cmd", title: m.at }, h("code", {}, label)));
+      } else if (p.kind === "output") {
+        const short = lineCount(p.text) <= 3 && p.text.length <= 300;
+        out.push(fold(`event output ${p.label === "Errors" ? "bad" : ""}`,
+          `${p.label} · ${lines(p.text)}`, h("pre", {}, p.text), short));
+      } else if (p.kind === "teammate") {
+        out.push(fold("event peer",
+          [h("span", { class: "who" }, p.from), " ", p.summary],
+          htmlEl("div", { class: "md" }, p.html)));
+      } else if (p.kind === "task") {
+        const head = [h("span", { class: `badge ${STATUS_CLASS[p.status] || ""}` }, p.status || "task"), " ", p.summary];
+        out.push(p.html ? fold("event task", head, htmlEl("div", { class: "md" }, p.html))
+          : h("div", { class: "event task flat" }, head));
+      } else if (p.kind === "note") {
+        out.push(h("div", { class: "event note" }, p.text));
+      }
+    }
+  }
+  return out;
+}
+
+function messageEl(m) {
+  if (m.parts) return partEls(m);
+  if (m.html !== undefined) return [htmlEl("div", { class: `msg ${m.role} md`, title: m.at }, m.html)];
+  return [h("div", { class: `msg ${m.role}`, title: m.at }, m.text)];
 }
 
 function nearBottom(log) {
@@ -111,7 +173,7 @@ async function loadChat() {
   const running = body.chat.running;
   document.getElementById("cwd").textContent = `Claude reads in ${body.chat.cwd}`;
   const atBottom = nearBottom(log);
-  const items = body.messages.map(messageEl);
+  const items = body.messages.flatMap(messageEl);
   if (running) items.push(h("div", { id: "working", class: "working" }, "Claude is working..."));
   log.replaceChildren(...items);
   showDraft(body.draft);

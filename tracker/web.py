@@ -14,6 +14,7 @@ from aiohttp import web
 from .chat import LIVE_ELSEWHERE, ChatError, ChatRunner
 from .docs import MARKDOWN, Doc, DocIndex, is_public, render_markdown
 from .markup import safe_html
+from .message_parts import user_parts
 from .model import LINK_KINDS, PRIORITIES, STATUSES, InvalidTask, parse_task
 from .plugins import Plugin
 from .sessions import LiveListError, Sessions, history, title
@@ -323,6 +324,8 @@ async def get_chat(request: web.Request) -> web.Response:
     for message in messages:
         if message["role"] == "assistant":
             message["html"] = safe_html(message["text"])
+        elif message["role"] == "user":
+            message["parts"] = user_parts(message["text"])
     return web.json_response(
         {
             "chat": _chat_view(request, chat),

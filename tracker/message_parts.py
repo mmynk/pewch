@@ -1,0 +1,138 @@
+"""Splits a user message from a transcript into parts that a page can show in its own way.
+
+Claude Code wraps slash commands, shell commands, their output, messages from other sessions
+and background task notices in XML-like tags inside the user message. Each known tag becomes
+one part. The text between the tags becomes a "text" part. Each "html" value comes from
+`safe_html`, so a page can insert it as is. Every other value is plain text.
+"""
+
+from __future__ import annotations
+
+import functools
+import json
+import re
+from typing import Any
+
+from .markup import safe_html
+
+Part = dict[str, Any]
+
+TAG = re.compile(
+    r"<(?P<tag>command-name|command-message|command-args|local-command-stdout|"
+    r"local-command-stderr|bash-input|bash-stdout|bash-stderr|teammate-message|"
+    r"task-notification|pasted_content)(?P<attrs>(?:\s+[\w-]+=\"[^\"]*\")*)\s*>"
+    r"(?P<body>.*?)</(?P=tag)>",
+    re.DOTALL,
+)
+ATTR = re.compile(r'([\w-]+)="([^"]*)"')
+CHILD = re.compile(r"<(?P<tag>[\w-]+)>(?P<body>.*?)</(?P=tag)>", re.DOTALL)
+ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]|\[[0-9;]*m")
+PEER_INTRO = "Another Claude session sent a message:"
+PEER_NOTE = "This came from another Claude session"
+"""Claude Code adds this note for the model after a message from another session."""
+INTERRUPTED = {"[Request interrupted by user]", "[Request interrupted by user for tool use]"}
+OUTPUT_LABELS = {
+    "local-command-stdout": "Output",
+    "local-command-stderr": "Errors",
+    "bash-stdout": "Output",
+    "bash-stderr": "Errors",
+}
+
+
+def _first_line(text: str, limit: int = 160) -> str:
+    for line in text.splitlines():
+        if line.strip():
+            return line.strip()[:limit]
+    return ""
+
+
+def _text(text: str) -> Part | None:
+    text = text.strip()
+    if not text or text.startswith(PEER_NOTE):
+        return None
+    if text in INTERRUPTED:
+        return {"kind": "note", "text": "Interrupted"}
+    return {"kind": "text", "html": safe_html(text)}
+
+
+def _teammate(attrs: dict[str, str], body: str) -> Part:
+    body = body.strip()
+    sender = attrs.get("teammate_id", "another session")
+    summary = attrs.get("summary", "")
+    data: Any = None
+    if body.startswith("{"):
+        try:
+            data = json.loads(body)
+        except ValueError:
+            data = None
+    if isinstance(data, dict):
+        sender = str(data.get("from") or sender)
+        result = str(data.get("result") or "")
+        if data.get("type") == "idle_notification":
+            summary = str(data.get("summary") or summary or "Finished its turn")
+        else:
+            summary = summary or str(data.get("type") or "Message")
+        if not result:
+            result = "```json\n" + json.dumps(data, indent=2) + "\n```"
+        body = result
+    return {
+        "kind": "teammate",
+        "from": sender,
+        "summary": summary or _first_line(body),
+        "html": safe_html(body) if body else "",
+    }
+
+
+def _task(body: str) -> Part:
+    fields = {m["tag"]: m["body"].strip() for m in CHILD.finditer(body)}
+    result = fields.get("result", "")
+    return {
+        "kind": "task",
+        "status": fields.get("status", ""),
+        "summary": fields.get("summary") or f"Task {fields.get('task-id', '')}".strip(),
+        "html": safe_html(result) if result else "",
+    }
+
+
+@functools.lru_cache(maxsize=2048)
+def user_parts(text: str) -> list[Part]:
+    """The result is shared between calls, so a caller must not change it."""
+    parts: list[Part] = []
+    command: Part | None = None
+    at = 0
+    for match in TAG.finditer(text):
+        between = text[at : match.start()]
+        at = match.end()
+        tag, body = match["tag"], match["body"]
+        attrs = dict(ATTR.findall(match["attrs"] or ""))
+        peer_intro = tag == "teammate-message" and between.strip() == PEER_INTRO
+        if not peer_intro and (part := _text(between)):
+            parts.append(part)
+            command = None
+        if tag in ("command-name", "command-message", "command-args"):
+            if command is None:
+                command = {"kind": "command", "name": "", "args": ""}
+                parts.append(command)
+            if tag == "command-name":
+                command["name"] = body.strip()
+            elif tag == "command-args":
+                command["args"] = body.strip()
+            elif not command["name"]:
+                command["name"] = "/" + body.strip()
+            continue
+        command = None
+        if tag in OUTPUT_LABELS:
+            output = ANSI.sub("", body).strip()
+            if output:
+                parts.append({"kind": "output", "label": OUTPUT_LABELS[tag], "text": output})
+        elif tag == "bash-input":
+            parts.append({"kind": "bash", "text": body.strip()})
+        elif tag == "teammate-message":
+            parts.append(_teammate(attrs, body))
+        elif tag == "task-notification":
+            parts.append(_task(body))
+        elif tag == "pasted_content":
+            parts.append({"kind": "pasted", "text": body.strip("\n")})
+    if part := _text(text[at:]):
+        parts.append(part)
+    return parts

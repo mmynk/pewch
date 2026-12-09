@@ -36,6 +36,10 @@ ENTRIES = [
     user("Summary of the earlier turns", isCompactSummary=True),
     {"type": "ai-title", "aiTitle": "Alpha beta work", "sessionId": S1},
     user([{"type": "text", "text": "And the tests?"}]),
+    {
+        "type": "assistant",
+        "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "Not logged in"}]},
+    },
 ]
 
 
@@ -55,11 +59,12 @@ def test_history_keeps_the_main_thread_text_and_tool_calls(projects):
         ("tool", "Read /w/proj/a.md"),
         ("assistant", "Here is the **plan**."),
         ("user", "And the tests?"),
+        ("error", "Not logged in"),
     ]
 
 
 def test_history_keeps_only_the_last_messages(projects):
-    assert history(projects / "-w-proj" / f"{S1}.jsonl", limit=1) == [("user", "And the tests?")]
+    assert history(projects / "-w-proj" / f"{S1}.jsonl", limit=1) == [("error", "Not logged in")]
 
 
 def test_summary_reads_the_folder_and_titles(projects):

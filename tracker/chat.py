@@ -85,10 +85,14 @@ def interrupt_line(request_id: str) -> bytes:
     return (json.dumps(request) + "\n").encode()
 
 
+TOOL_DETAIL_KEYS = ("description", "file_path", "pattern", "path", "url", "query", "command")
+
+
 def tool_line(block: dict[str, Any]) -> str:
     name = str(block.get("name", "tool"))
     args = block.get("input") or {}
-    detail = args.get("file_path") or args.get("pattern") or args.get("path") or ""
+    detail = next((str(args[k]) for k in TOOL_DETAIL_KEYS if args.get(k)), "")
+    detail = detail.strip().splitlines()[0] if detail.strip() else ""
     return f"{name} {detail}".strip()[:300]
 
 

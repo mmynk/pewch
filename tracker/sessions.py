@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from .chat import tool_line
+from .chat import SYNTHETIC_MODEL, tool_line
 
 log = logging.getLogger(__name__)
 
@@ -127,11 +127,13 @@ def history(path: Path, limit: int = MAX_HISTORY) -> list[tuple[str, str]]:
                 if text:
                     out.append(("user", text[:MAX_MESSAGE]))
             elif entry.get("type") == "assistant" and isinstance(content, list):
+                synthetic = (entry.get("message") or {}).get("model") == SYNTHETIC_MODEL
                 for block in content:
                     if not isinstance(block, dict):
                         continue
                     if block.get("type") == "text" and str(block.get("text", "")).strip():
-                        out.append(("assistant", str(block["text"])[:MAX_MESSAGE]))
+                        role = "error" if synthetic else "assistant"
+                        out.append((role, str(block["text"])[:MAX_MESSAGE]))
                     elif block.get("type") == "tool_use":
                         out.append(("tool", tool_line(block)))
     return list(out)
