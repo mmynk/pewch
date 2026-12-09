@@ -99,12 +99,42 @@ function pastedFiles(data) {
   return [...data.items].filter((i) => i.kind === "file").map((i) => i.getAsFile()).filter(Boolean);
 }
 
-document.getElementById("text").addEventListener("paste", (e) => {
-  const files = pastedFiles(e.clipboardData);
-  if (!files.length) return;
-  e.preventDefault();
-  attachOrShow(files);
+// The clipboard API reads an image that the paste event did not carry. The browser may ask
+// for permission first.
+async function clipboardImages() {
+  if (!navigator.clipboard || !navigator.clipboard.read) return [];
+  const files = [];
+  for (const item of await navigator.clipboard.read()) {
+    const type = item.types.find((t) => t.startsWith("image/"));
+    if (type) files.push(new File([await item.getType(type)], `pasted.${type.split("/")[1]}`, { type }));
+  }
+  return files;
+}
+
+async function pasteImages(types) {
+  let files = [];
+  try {
+    files = await clipboardImages();
+  } catch (err) {
+    showError(`The browser did not let the page read the clipboard: ${err.message}`);
+    return;
+  }
+  if (files.length) attachOrShow(files);
+  else showError(`The paste held no image. The clipboard had: ${types.join(", ") || "nothing"}.`);
+}
+
+document.addEventListener("paste", (e) => {
+  const data = e.clipboardData;
+  const files = pastedFiles(data);
+  if (files.length) {
+    e.preventDefault();
+    attachOrShow(files);
+  } else if (!data.getData("text/plain")) {
+    e.preventDefault();
+    pasteImages([...data.types]);
+  }
 });
+
 const composerBox = document.querySelector(".composer .box");
 composerBox.addEventListener("dragover", (e) => {
   if (![...e.dataTransfer.types].includes("Files")) return;
