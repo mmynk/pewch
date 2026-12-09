@@ -34,6 +34,7 @@ log = logging.getLogger(__name__)
 
 MAX_TEXT = 20_000
 MAX_LIVE = 4
+SCHEDULE_TOOL = "CronCreate"
 STDERR_TAIL = 2_000
 LINE_LIMIT = 16 * 1024 * 1024
 READ_EVERY_S = 0.05
@@ -182,6 +183,14 @@ def _write_atomic(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
+def _read_state(folder: Path) -> dict[str, Any]:
+    try:
+        state = json.loads((folder / "state.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
 def _read_int(path: Path) -> int | None:
     try:
         return int(path.read_text().strip())
@@ -197,6 +206,10 @@ class _Live:
     pipe: asyncio.WriteTransport | None
     offset: int = 0
     """Bytes of the event file that the runner has handled, up to the end of a line."""
+    tasks: int = 0
+    """Background tasks and agents that run now, as Claude last reported them."""
+    scheduled: bool = False
+    """Claude scheduled a prompt. Claude holds it in memory, so it fires only while it runs."""
     reader: asyncio.Task[None] | None = None
     detached: bool = False
     busy: bool = False
@@ -218,6 +231,15 @@ class _Live:
     def arm(self, name: str, delay: float, callback: Callable[[], None]) -> None:
         self.disarm(name)
         self.timers[name] = asyncio.get_running_loop().call_later(delay, callback)
+
+    @property
+    def has_work(self) -> bool:
+        return self.tasks > 0 or self.scheduled
+
+    def save(self) -> None:
+        """Keeps what a later runner needs to go on: the read position and the work that runs."""
+        state = {"offset": self.offset, "tasks": self.tasks, "scheduled": self.scheduled}
+        _write_atomic(self.folder / "state.json", json.dumps(state))
 
     def disarm(self, name: str) -> None:
         handle = self.timers.pop(name, None)
@@ -348,7 +370,7 @@ class ChatRunner:
                     live.disarm(name)
                 if live.pipe:
                     live.pipe.close()
-                _write_atomic(live.folder / "offset", str(live.offset))
+                live.save()
             self._live.clear()
             return
         for live in lives:
@@ -377,17 +399,20 @@ class ChatRunner:
             pid = _read_int(folder / "pid")
             proc = _Process(pid) if pid and _ours(pid, folder) else _Process.ended()
             pipe = await self._open_pipe(folder) if proc.alive else None
+            saved = _read_state(folder)
             live = _Live(
                 proc=proc,
                 started=True,
                 folder=folder,
                 pipe=pipe,
-                offset=_read_int(folder / "offset") or 0,
+                offset=int(saved.get("offset", 0)),
+                tasks=int(saved.get("tasks", 0)),
+                scheduled=bool(saved.get("scheduled", False)),
             )
             if chat["state"] == "running" and proc.alive:
                 self._begin_turn(live)
             elif proc.alive:
-                live.arm("idle", self._idle_s, lambda live=live: self._retire(live))
+                self._arm_idle(live)
             self._live[folder.name] = live
             live.reader = asyncio.ensure_future(self._read(folder.name, live))
             found.append(folder.name)
@@ -404,9 +429,11 @@ class ChatRunner:
             if elsewhere:
                 raise ChatError(LIVE_ELSEWHERE)
         if len(self._live) >= MAX_LIVE:
-            idle = [live for live in self._live.values() if not live.busy]
+            idle = [live for live in self._live.values() if not live.busy and not live.has_work]
             if not idle:
-                raise ChatError(f"{MAX_LIVE} chats are answering; wait for one to finish")
+                raise ChatError(
+                    f"{MAX_LIVE} chats are answering or have background work; wait for one"
+                )
             self._retire(idle[0])
         cwd = Path(chat["cwd"]) if chat.get("cwd") else self._cwd
         if not cwd.is_dir():
@@ -518,7 +545,7 @@ class ChatRunner:
                         self._handle(chat_id, live, line)
                         changed = changed or not line.startswith(STREAM_EVENT)
                 if changed:
-                    _write_atomic(live.folder / "offset", str(live.offset))
+                    live.save()
                 if len(rest) > LINE_LIMIT and not too_long:
                     log.warning(
                         "chat %s: a line from Claude is longer than %d bytes", chat_id, LINE_LIMIT
@@ -560,6 +587,8 @@ class ChatRunner:
         if kind == "system" and event.get("subtype") == "init" and not live.started:
             live.started = True
             self._store.set_chat_state(chat_id, "running", session_started=True)
+        elif kind == "system" and event.get("subtype") == "background_tasks_changed":
+            live.tasks = len(event.get("tasks") or [])
         elif kind == "stream_event":
             self._claude_works(chat_id, live)
             delta = event.get("event", {}).get("delta", {})
@@ -580,6 +609,7 @@ class ChatRunner:
                         self._store.add_chat_message(chat_id, "error", LOGIN_HINT)
                     self._set_draft(chat_id, live, "")
                 elif block.get("type") == "tool_use":
+                    live.scheduled = live.scheduled or block.get("name") == SCHEDULE_TOOL
                     self._store.add_chat_message(chat_id, "tool", tool_line(block))
                     self._deliver_held(chat_id, live)
         elif kind == "user" and event.get("isReplay"):
@@ -626,7 +656,18 @@ class ChatRunner:
             return
         live.busy, live.stopping = False, False
         self._store.set_chat_state(chat_id, "idle")
-        live.arm("idle", self._idle_s, lambda: self._retire(live))
+        self._arm_idle(live)
+
+    def _arm_idle(self, live: _Live) -> None:
+        """Ends the process after idle_s with no message, unless background work still runs."""
+
+        def expired() -> None:
+            if live.has_work:
+                self._arm_idle(live)
+            else:
+                self._retire(live)
+
+        live.arm("idle", self._idle_s, expired)
 
     def _write(self, live: _Live, line: bytes) -> None:
         """Queues bytes on Claude's input. The pipe buffer holds them; a dead pipe kills Claude."""

@@ -506,3 +506,43 @@ async def test_a_subagent_report_does_not_take_the_place_of_a_user_message(runne
         ("user", "hello"),
         ("assistant", "new 1: REPORT + hello"),
     ]
+
+
+async def test_an_idle_chat_with_a_background_task_runs_until_the_task_ends(store, tmp_path):
+    runner = ChatRunner(store, FAKE_CLAUDE, tmp_path, tmp_path / "run", idle_s=0.1)
+    store.create_chat("c1")
+    await runner.send("c1", "BGTASK")
+    await finish(runner, "c1")
+    await asyncio.sleep(0.4)
+    assert "c1" in runner._live
+    await until(lambda: not runner._live, "the idle exit after the task")
+    await runner.close(keep=False)
+
+
+async def test_a_chat_with_a_scheduled_prompt_stays_up_and_is_not_evicted(
+    store, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(chat_mod, "MAX_LIVE", 1)
+    runner = ChatRunner(store, FAKE_CLAUDE, tmp_path, tmp_path / "run", idle_s=0.1)
+    store.create_chat("c1")
+    store.create_chat("c2")
+    await runner.send("c1", "CRON")
+    await finish(runner, "c1")
+    await asyncio.sleep(0.4)
+    assert "c1" in runner._live
+    with pytest.raises(ChatError, match="background work"):
+        await runner.send("c2", "hi")
+    await runner.close(keep=False)
+
+
+async def test_a_new_runner_keeps_the_scheduled_prompt_it_finds(store, tmp_path):
+    first = ChatRunner(store, FAKE_CLAUDE, tmp_path, tmp_path / "run")
+    store.create_chat("c1")
+    await first.send("c1", "CRON")
+    await finish(first, "c1")
+    await first.close()
+    second = ChatRunner(store, FAKE_CLAUDE, tmp_path, tmp_path / "run", idle_s=0.1)
+    await second.attach()
+    await asyncio.sleep(0.4)
+    assert "c1" in second._live
+    await second.close(keep=False)

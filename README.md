@@ -121,7 +121,9 @@ at the bottom of the chat. The tracker gives it to Claude when Claude starts its
 when the turn ends, and it moves into the chat when Claude reads it. Until the tracker gives
 it to Claude, Up in an empty box takes it back for editing, and Esc or "Cancel queued" takes
 back every waiting message. With no message waiting, Esc and Stop stop Claude. Stop interrupts the answer and keeps the process. A process with no message for 15 minutes ends, and the next message resumes the
-session (`--resume`). At most 4 processes run at a time.
+session (`--resume`). A process with a background task, a background agent or a scheduled
+prompt does not end, because those run only inside it. At most 4 processes run at a time. A new
+chat ends the oldest idle process with no such work. When there is none, the chat refuses to start.
 
 A chat runs Claude with your normal settings, tools and MCP servers, in auto mode
 (`--permission-mode auto --permission-prompts none`). Nobody sees a permission prompt, so an

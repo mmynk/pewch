@@ -9,6 +9,8 @@ more message within 2 seconds, and answers both in the same turn.
 "SLOWER" streams its answer slowly. "DENY" reports one refused Bash call in its result.
 "LATER" answers, then starts a turn by itself 0.5 seconds later, as after a background task.
 "REPORT" gets a subagent report during its turn, then reads one more message.
+"BGTASK" reports one background task that ends 0.6 seconds after the answer.
+"CRON" calls the tool that schedules a prompt.
 After its input closes, the fake waits a little before it exits, as Claude does.
 """
 
@@ -132,6 +134,17 @@ def answer(turn, prompt):
         time.sleep(0.6)
         emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Glob"}]}})
         reply = f"{mode} {turn}: WAIT + " + " + ".join(wait_for_more())
+    if prompt == "BGTASK":
+        emit(
+            {"type": "system", "subtype": "background_tasks_changed", "tasks": [{"task_id": "b1"}]}
+        )
+    if prompt == "CRON":
+        emit(
+            {
+                "type": "assistant",
+                "message": {"content": [{"type": "tool_use", "name": "CronCreate"}]},
+            }
+        )
     if prompt == "REPORT":
         time.sleep(0.3)
         report = "Another Claude session sent a message: report"
@@ -173,6 +186,12 @@ def answer(turn, prompt):
         )
     if prompt == "LATER":
         threading.Timer(0.5, turn_by_itself).start()
+    if prompt == "BGTASK":
+        threading.Timer(0.6, tasks_end).start()
+
+
+def tasks_end():
+    emit({"type": "system", "subtype": "background_tasks_changed", "tasks": []})
 
 
 def turn_by_itself():
