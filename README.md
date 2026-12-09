@@ -9,6 +9,13 @@ tracker reads review state by itself, and it never writes to another system.
 uv run tracker --db ~/tracker/tracker.db
 ```
 
+The page uses three fonts: Merriweather for answers, Instrument Sans for the rest and JetBrains
+Mono for code. They stay out of git. Download them once, or the page uses system fonts:
+
+```sh
+uv run python -m tracker.fonts
+```
+
 Chats start `claude` directly, so Claude reads its login from `~/.claude/settings.json`,
 not from shell functions or aliases. For Bedrock, its `env` block needs
 `"CLAUDE_CODE_USE_BEDROCK": "1"`, `AWS_PROFILE` and `AWS_REGION`. Without them every chat
