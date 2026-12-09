@@ -51,3 +51,22 @@ def test_images_become_their_alt_text():
     assert safe_html("![chart <b>](https://e.example/x.png)") == (
         "<p><span>chart &lt;b&gt;</span></p>"
     )
+
+
+def test_review_ids_become_links_wherever_claude_writes_them():
+    link = (
+        '<a href="https://reviews.example.dev/PR-123" target="_blank" '
+        'rel="noopener noreferrer">{}</a>'
+    )
+    assert safe_html("See PR-123, then XCR-9.") == (
+        f"<p>See {link.format('PR-123')}, then XCR-9.</p>"
+    )
+    assert safe_html("`PR-123`") == f"<p>{link.format('<code>PR-123</code>')}</p>"
+    assert safe_html("`git show PR-123`") == "<p><code>git show PR-123</code></p>"
+    assert safe_html("[PR-123 fix](https://x.dev/p)") == (
+        '<p><a href="https://x.dev/p" target="_blank" rel="noopener noreferrer">PR-123 fix</a></p>'
+    )
+    assert safe_html("[the fix](https://x.dev/PR-123) PR-123") == (
+        '<p><a href="https://x.dev/PR-123" target="_blank" rel="noopener noreferrer">the fix</a> '
+        f"{link.format('PR-123')}</p>"
+    )

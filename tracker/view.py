@@ -5,10 +5,9 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import quote
 
-from .model import Task
+from .model import REVIEW_URL, Task
 from .store import StoredReview, StoredTask
 
-REVIEW_URL = "https://reviews.example.dev/{review_id}"
 TICKET_URL = "https://tickets.example.dev/{id}"
 
 

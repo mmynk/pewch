@@ -11,6 +11,7 @@ PRIORITIES = ("high", "normal", "low")
 LINK_KINDS = ("explainer", "ticket", "slack")
 
 REVIEW_ID = re.compile(r"^PR-\d{1,12}$")
+REVIEW_URL = "https://reviews.example.dev/{review_id}"
 TASK_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,99}$")
 TICKET_ID = re.compile(r"^[A-Za-z0-9-]{4,40}$")
 HTTPS_URL = re.compile(r"^https://[^\s]+$")
