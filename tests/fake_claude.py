@@ -136,9 +136,10 @@ def answer(turn, prompt):
         emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Glob"}]}})
         reply = f"{mode} {turn}: WAIT + " + " + ".join(wait_for_more())
     if prompt == "BGTASK":
-        emit(
-            {"type": "system", "subtype": "background_tasks_changed", "tasks": [{"task_id": "b1"}]}
-        )
+        task = {"task_id": "b1", "task_type": "local_agent", "description": "Narrow the diff"}
+        emit({"type": "system", "subtype": "background_tasks_changed", "tasks": [task]})
+        progress = {"task_id": "b1", "description": "Running Show the diff"}
+        emit({"type": "system", "subtype": "task_progress", **progress})
     if prompt == "CRON":
         emit(
             {

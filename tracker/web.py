@@ -302,6 +302,7 @@ def _chat_view(request: web.Request, chat: dict[str, Any]) -> dict[str, Any]:
         "cwd": chat["cwd"] or str(runner.cwd),
         "running": runner.running(chat["id"]),
         "queued": runner.queued(chat["id"]),
+        "tasks": runner.tasks(chat["id"]),
     }
 
 
@@ -447,7 +448,7 @@ def create_app(
     app.on_response_prepare.append(no_cache_static)
     hub = Hub()
     store.on_change(hub.publish)
-    chat.on_queue(lambda chat_id: hub.send("queue", json.dumps({"chat": chat_id})))
+    chat.on_live(lambda chat_id: hub.send("live", json.dumps({"chat": chat_id})))
     chat.on_draft(
         lambda chat_id, text: hub.send("draft", json.dumps({"chat": chat_id, "text": text}))
     )

@@ -129,6 +129,11 @@ A chat runs Claude with your normal settings, tools and MCP servers, in auto mod
 (`--permission-mode auto --permission-prompts none`). Nobody sees a permission prompt, so an
 action that needs your approval is refused, and the chat shows it as "Blocked: <tool> <command>".
 
+A box under the last message lists the background tasks and agents that run in the chat now,
+with the step each one runs. The chat list shows how many run. A background agent's own tool
+calls stay out of the chat, and they do not make the chat busy, so a message goes to Claude at
+once while an agent works.
+
 "Notify me when Claude finishes" asks the browser for permission to notify. Then the page
 shows a notice when a chat's turn ends and you are not looking at that chat: the tab is hidden,
 or another chat is open. A turn that ends with an error or a blocked action says "Claude needs

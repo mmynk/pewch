@@ -352,3 +352,14 @@ async def test_a_waiting_message_can_be_taken_back(client):
     assert resp.status == 409
     assert (await client.post(f"/api/chats/{chat_id}/queue/cancel", json={"id": 1})).status == 400
     await client.post(f"/api/chats/{chat_id}/stop", json={})
+
+
+async def test_a_chat_lists_its_background_tasks(client):
+    chat_id = (await (await client.post("/api/chats", data="{}", headers=JSON)).json())["id"]
+    await client.post(f"/api/chats/{chat_id}/messages", json={"text": "BGTASK"})
+    body = await wait_idle(client, chat_id)
+    assert body["chat"]["tasks"] == [
+        {"kind": "Agent", "name": "Narrow the diff", "doing": "Running Show the diff"}
+    ]
+    listed = (await (await client.get("/api/chats")).json())["chats"]
+    assert [c["tasks"] for c in listed if c["id"] == chat_id] == [body["chat"]["tasks"]]

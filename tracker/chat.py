@@ -92,6 +92,18 @@ def user_line(text: str) -> bytes:
     return (json.dumps(message) + "\n").encode()
 
 
+TASK_KINDS = {"local_agent": "Agent", "local_bash": "Shell"}
+
+
+def task_view(task: dict[str, Any]) -> dict[str, str]:
+    kind = str(task.get("task_type") or "")
+    return {
+        "kind": TASK_KINDS.get(kind, kind or "Task"),
+        "name": str(task.get("description") or ""),
+        "doing": "",
+    }
+
+
 def message_text(event: dict[str, Any]) -> str:
     """The text of a user event, whose content is a string or a list of blocks."""
     content = event.get("message", {}).get("content")
@@ -206,8 +218,8 @@ class _Live:
     pipe: asyncio.WriteTransport | None
     offset: int = 0
     """Bytes of the event file that the runner has handled, up to the end of a line."""
-    tasks: int = 0
-    """Background tasks and agents that run now, as Claude last reported them."""
+    tasks: dict[str, dict[str, str]] = field(default_factory=dict)
+    """Background tasks and agents that run now, by task id, as Claude last reported them."""
     scheduled: bool = False
     """Claude scheduled a prompt. Claude holds it in memory, so it fires only while it runs."""
     reader: asyncio.Task[None] | None = None
@@ -234,7 +246,7 @@ class _Live:
 
     @property
     def has_work(self) -> bool:
-        return self.tasks > 0 or self.scheduled
+        return bool(self.tasks) or self.scheduled
 
     def save(self) -> None:
         """Keeps what a later runner needs to go on: the read position and the work that runs."""
@@ -267,7 +279,7 @@ class ChatRunner:
         self._live_elsewhere = live_elsewhere
         self._live: dict[str, _Live] = {}
         self._draft_listeners: list[DraftListener] = []
-        self._queue_listeners: list[Callable[[str], None]] = []
+        self._live_listeners: list[Callable[[str], None]] = []
         self._requests = 0
         self._queue_ids = 0
         self._starting = asyncio.Lock()
@@ -283,6 +295,11 @@ class ChatRunner:
     def on_draft(self, listener: DraftListener) -> None:
         """Calls listener(chat_id, text) with the answer so far, at most every DRAFT_EVERY_S."""
         self._draft_listeners.append(listener)
+
+    def tasks(self, chat_id: str) -> list[dict[str, str]]:
+        """The chat's background tasks and agents that run now, oldest first."""
+        live = self._live.get(chat_id)
+        return list(live.tasks.values()) if live else []
 
     def queued(self, chat_id: str) -> list[dict[str, Any]]:
         """Messages sent during a turn that Claude has not read yet, oldest first. A message
@@ -302,12 +319,12 @@ class ChatRunner:
         taken = [t for i, t in live.held if queue_id in (None, i)]
         live.held = [(i, t) for i, t in live.held if queue_id not in (None, i)]
         if taken:
-            self._notify_queue(chat_id)
+            self._notify_live(chat_id)
         return taken
 
-    def on_queue(self, listener: Callable[[str], None]) -> None:
+    def on_live(self, listener: Callable[[str], None]) -> None:
         """Calls listener(chat_id) when a message joins the queue of a busy chat."""
-        self._queue_listeners.append(listener)
+        self._live_listeners.append(listener)
 
     def running(self, chat_id: str) -> bool:
         live = self._live.get(chat_id)
@@ -339,7 +356,7 @@ class ChatRunner:
             if live.busy:
                 self._queue_ids += 1
                 live.held.append((f"q{self._queue_ids}", text))
-                self._notify_queue(chat_id)
+                self._notify_live(chat_id)
                 return
             live.unread.append(None)
             self._begin_turn(live)
@@ -406,7 +423,7 @@ class ChatRunner:
                 folder=folder,
                 pipe=pipe,
                 offset=int(saved.get("offset", 0)),
-                tasks=int(saved.get("tasks", 0)),
+                tasks=dict(saved.get("tasks") or {}),
                 scheduled=bool(saved.get("scheduled", False)),
             )
             if chat["state"] == "running" and proc.alive:
@@ -592,7 +609,20 @@ class ChatRunner:
             live.started = True
             self._store.set_chat_state(chat_id, "running", session_started=True)
         elif kind == "system" and event.get("subtype") == "background_tasks_changed":
-            live.tasks = len(event.get("tasks") or [])
+            live.tasks = {
+                str(t.get("task_id")): {
+                    **task_view(t),
+                    "doing": live.tasks.get(str(t.get("task_id")), {}).get("doing", ""),
+                }
+                for t in event.get("tasks") or []
+            }
+            self._notify_live(chat_id)
+        elif kind == "system" and event.get("subtype") == "task_progress":
+            task = live.tasks.get(str(event.get("task_id")))
+            doing = str(event.get("description") or "")
+            if task is not None and doing != task["name"] and doing != task["doing"]:
+                task["doing"] = doing
+                self._notify_live(chat_id)
         elif kind == "stream_event":
             self._claude_works(chat_id, live)
             delta = event.get("event", {}).get("delta", {})
@@ -687,10 +717,10 @@ class ChatRunner:
             live.unread.append(text)
             self._write(live, user_line(text))
         live.held.clear()
-        self._notify_queue(chat_id)
+        self._notify_live(chat_id)
 
-    def _notify_queue(self, chat_id: str) -> None:
-        for listener in self._queue_listeners:
+    def _notify_live(self, chat_id: str) -> None:
+        for listener in self._live_listeners:
             listener(chat_id)
 
     def _set_draft(self, chat_id: str, live: _Live, text: str) -> None:

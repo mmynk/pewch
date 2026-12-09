@@ -114,7 +114,10 @@ async function loadList() {
   document.getElementById("chats").replaceChildren(...body.chats.map((c) =>
     h("li", { class: c.id === current ? "on" : "", onclick: () => open(c.id) },
       h("div", { class: "title" }, c.title),
-      h("div", { class: "when" }, c.running ? h("span", { class: "busy" }, "working · ") : null, ago(c.updated_at)))));
+      h("div", { class: "when" },
+        c.running ? h("span", { class: "busy" }, "working · ") : null,
+        c.tasks.length ? h("span", { class: "busy" }, `${c.tasks.length} in background · `) : null,
+        ago(c.updated_at)))));
 }
 
 // Each "html" value comes from the server's Markdown renderer, which escapes raw HTML.
@@ -219,6 +222,13 @@ async function loadChat() {
   sent = body.messages.filter((m) => m.role === "user" && !m.text.startsWith("<")).map((m) => m.text);
   const items = body.messages.flatMap(messageEl);
   if (running) items.push(h("div", { id: "working", class: "working" }, "Claude is working..."));
+  if (body.chat.tasks.length) {
+    items.push(h("div", { class: "tasks" },
+      h("div", { class: "tasks-title" }, "Running in the background"),
+      ...body.chat.tasks.map((t) => h("div", { class: "bg-task" },
+        h("span", { class: "badge" }, t.kind), " ", t.name,
+        t.doing ? h("div", { class: "doing" }, t.doing) : null))));
+  }
   held = body.chat.queued.filter((q) => q.cancellable);
   for (const q of body.chat.queued) {
     const note = q.cancellable ? "waiting · Up edits it, Esc cancels it" : "sent · Claude reads it at its next step";
@@ -351,7 +361,7 @@ document.getElementById("stop").addEventListener("click", cancel);
 const events = new EventSource("/api/events");
 reloadOnRestart(events);
 events.addEventListener("version", refresh);
-events.addEventListener("queue", (e) => {
+events.addEventListener("live", (e) => {
   if (JSON.parse(e.data).chat === current) loadChat();
 });
 events.addEventListener("draft", (e) => {

@@ -91,3 +91,7 @@ main { display: flex; flex-direction: column; min-height: 0; }
   .chat { grid-template-columns: 1fr; }
   aside { border-right: 0; border-bottom: 1px solid var(--line); max-height: 30vh; }
 }
+.tasks { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 8px 0; background: var(--card); font-size: 13px; }
+.tasks-title { font-size: 12px; font-weight: 600; color: var(--mute); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; }
+.bg-task { padding: 3px 0; }
+.bg-task .doing { color: var(--mute); font-size: 12px; margin-left: 4px; }

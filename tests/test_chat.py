@@ -513,8 +513,12 @@ async def test_an_idle_chat_with_a_background_task_runs_until_the_task_ends(stor
     store.create_chat("c1")
     await runner.send("c1", "BGTASK")
     await finish(runner, "c1")
+    assert runner.tasks("c1") == [
+        {"kind": "Agent", "name": "Narrow the diff", "doing": "Running Show the diff"}
+    ]
     await asyncio.sleep(0.4)
     assert "c1" in runner._live
+    await until(lambda: not runner.tasks("c1"), "the task end")
     await until(lambda: not runner._live, "the idle exit after the task")
     await runner.close(keep=False)
 
