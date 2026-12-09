@@ -7,7 +7,8 @@ Only one process may drive a session, so the runner never starts a second one fo
 
 Claude runs in its own session, detached from the tracker. It reads a named pipe that it holds
 open for reading and writing, so its input never ends when a writer closes, and it writes its
-events to a file that the runner reads. No pipe ties Claude to the tracker.
+events to a file that the runner reads. No pipe ties Claude to the tracker, so Claude keeps
+running when the tracker stops, and a new runner attaches to it again.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ import os
 import re
 import shutil
 import signal
+import subprocess
 from collections import deque
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
@@ -35,7 +37,11 @@ MAX_LIVE = 4
 STDERR_TAIL = 2_000
 LINE_LIMIT = 16 * 1024 * 1024
 READ_EVERY_S = 0.05
+STREAM_EVENT = b'{"type":"stream_event"'
+"""How a partial-answer line starts. It changes only the draft, which a new runner rebuilds."""
 SAFE_NAME = re.compile(r"[A-Za-z0-9-]{1,64}")
+LAUNCH = 'd=$1; shift; "$@"; echo $? >"$d/exit"'
+"""Runs Claude and records its exit code, which a runner that did not start it cannot read."""
 DRAFT_EVERY_S = 0.15
 STOP_GRACE_S = 10.0
 EXIT_GRACE_S = 5.0
@@ -112,13 +118,78 @@ def blocked_line(denial: dict[str, Any]) -> str:
     return "Blocked: " + tool_line({"name": denial.get("tool_name"), "input": shown})
 
 
+class _Process:
+    """A process group that holds one Claude, watched through a pidfd. The runner may or may
+    not be its parent, so this works for a process that an earlier runner started."""
+
+    def __init__(self, pid: int, child: subprocess.Popen[bytes] | None = None):
+        self.pid = pid
+        self._child = child
+        self.exited: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        try:
+            if pid <= 0:
+                raise ProcessLookupError
+            self._fd = os.pidfd_open(pid)
+        except ProcessLookupError:
+            self.exited.set_result(None)
+            return
+        asyncio.get_running_loop().add_reader(self._fd, self._on_exit)
+
+    @classmethod
+    def ended(cls) -> _Process:
+        """Stands for a process that is gone. It has no pid to signal."""
+        return cls(0)
+
+    @property
+    def alive(self) -> bool:
+        return not self.exited.done()
+
+    def signal_group(self, signum: int) -> None:
+        if self.alive:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(self.pid, signum)
+
+    def _on_exit(self) -> None:
+        asyncio.get_running_loop().remove_reader(self._fd)
+        os.close(self._fd)
+        if self._child:
+            self._child.poll()
+        self.exited.set_result(None)
+
+
+def _ours(pid: int, folder: Path) -> bool:
+    """True when pid still leads the process group that runs from folder. A pid that the
+    system gave to another program fails this."""
+    try:
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+        return os.getpgid(pid) == pid and str(folder).encode() in cmdline
+    except (OSError, ProcessLookupError):
+        return False
+
+
+def _write_atomic(path: Path, text: str) -> None:
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(text)
+    os.replace(tmp, path)
+
+
+def _read_int(path: Path) -> int | None:
+    try:
+        return int(path.read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+
 @dataclass
 class _Live:
-    proc: asyncio.subprocess.Process
+    proc: _Process
     started: bool
     folder: Path
-    pipe: asyncio.WriteTransport
+    pipe: asyncio.WriteTransport | None
+    offset: int = 0
+    """Bytes of the event file that the runner has handled, up to the end of a line."""
     reader: asyncio.Task[None] | None = None
+    detached: bool = False
     busy: bool = False
     stopping: bool = False
     closing: bool = False
@@ -254,8 +325,22 @@ class ChatRunner:
         live.arm("stop", STOP_GRACE_S, lambda: self._kill(live))
         self._write(live, interrupt_line(f"stop-{self._requests}"))
 
-    async def close(self) -> None:
+    async def close(self, keep: bool = True) -> None:
+        """Stops following every process. With keep, Claude runs on and a later runner
+        attaches to it; without it, each process ends."""
         lives = list(self._live.values())
+        if keep:
+            for live in lives:
+                live.detached = True
+            await asyncio.gather(*(live.reader for live in lives if live.reader))
+            for live in lives:
+                for name in list(live.timers):
+                    live.disarm(name)
+                if live.pipe:
+                    live.pipe.close()
+                _write_atomic(live.folder / "offset", str(live.offset))
+            self._live.clear()
+            return
         for live in lives:
             self._retire(live)
         readers = [live.reader for live in lives if live.reader]
@@ -266,6 +351,37 @@ class ChatRunner:
                     self._kill(live)
             if slow:
                 await asyncio.wait(slow, timeout=EXIT_GRACE_S)
+
+    async def attach(self) -> list[str]:
+        """Follows each process that an earlier runner left in the run folder, from where
+        that runner stopped. A process that ended since then gives its remaining events, and
+        its folder goes. Returns the chat ids it found."""
+        if not self._run_dir.is_dir():
+            return []
+        found = []
+        for folder in sorted(self._run_dir.iterdir()):
+            chat = self._store.chat(folder.name) if SAFE_NAME.fullmatch(folder.name) else None
+            if chat is None or folder.name in self._live:
+                log.warning("run folder %s has no chat; leaving it", folder)
+                continue
+            pid = _read_int(folder / "pid")
+            proc = _Process(pid) if pid and _ours(pid, folder) else _Process.ended()
+            pipe = await self._open_pipe(folder) if proc.alive else None
+            live = _Live(
+                proc=proc,
+                started=True,
+                folder=folder,
+                pipe=pipe,
+                offset=_read_int(folder / "offset") or 0,
+            )
+            if chat["state"] == "running" and proc.alive:
+                self._begin_turn(live)
+            elif proc.alive:
+                live.arm("idle", self._idle_s, lambda live=live: self._retire(live))
+            self._live[folder.name] = live
+            live.reader = asyncio.ensure_future(self._read(folder.name, live))
+            found.append(folder.name)
+        return found
 
     async def _start(self, chat: dict[str, Any]) -> _Live:
         chat_id, resume = chat["id"], chat["session_started"]
@@ -315,26 +431,35 @@ class ChatRunner:
 
     async def _spawn(
         self, folder: Path, cwd: Path, args: list[str]
-    ) -> tuple[asyncio.subprocess.Process, asyncio.WriteTransport]:
+    ) -> tuple[_Process, asyncio.WriteTransport]:
         claude_in = os.open(folder / "in", os.O_RDWR)
         try:
-            writer = os.open(folder / "in", os.O_WRONLY | os.O_NONBLOCK)
             with open(folder / "out.jsonl", "ab") as out, open(folder / "err.log", "ab") as err:
-                try:
-                    proc = await asyncio.create_subprocess_exec(
-                        *self._command,
-                        *args,
-                        cwd=cwd,
-                        stdin=claude_in,
-                        stdout=out,
-                        stderr=err,
-                        start_new_session=True,
-                    )
-                except OSError:
-                    os.close(writer)
-                    raise
+                child = subprocess.Popen(
+                    ["sh", "-c", LAUNCH, "sh", str(folder), *self._command, *args],
+                    cwd=cwd,
+                    stdin=claude_in,
+                    stdout=out,
+                    stderr=err,
+                    start_new_session=True,
+                )
         finally:
             os.close(claude_in)
+        proc = _Process(child.pid, child)
+        _write_atomic(folder / "pid", str(child.pid))
+        pipe = await self._open_pipe(folder)
+        if pipe is None:
+            proc.signal_group(signal.SIGKILL)
+            raise OSError("cannot open the input pipe")
+        return proc, pipe
+
+    @staticmethod
+    async def _open_pipe(folder: Path) -> asyncio.WriteTransport | None:
+        """Opens Claude's input for writing. None when no process reads it any more."""
+        try:
+            writer = os.open(folder / "in", os.O_WRONLY | os.O_NONBLOCK)
+        except OSError:
+            return None
         writer_file = open(writer, "wb", buffering=0)  # noqa: SIM115 - the transport closes it
         try:
             pipe, _ = await asyncio.get_running_loop().connect_write_pipe(
@@ -342,19 +467,16 @@ class ChatRunner:
             )
         except OSError:
             writer_file.close()
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(proc.pid, signal.SIGKILL)
-            raise
-        return proc, pipe
+            return None
+        return pipe
 
     def _retire(self, live: _Live) -> None:
         """Ends an idle process with SIGTERM. Claude saves the session first, so a later
         message resumes it."""
         live.disarm("idle")
-        if not live.closing and live.proc.returncode is None:
+        if not live.closing and live.proc.alive:
             live.closing = True
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(live.proc.pid, signal.SIGTERM)
+            live.proc.signal_group(signal.SIGTERM)
 
     def _give_up(self, live: _Live) -> None:
         live.end_reason = f"Claude did not finish in {self._timeout / 60:.0f} minutes."
@@ -362,17 +484,16 @@ class ChatRunner:
 
     def _kill(self, live: _Live) -> None:
         """Kills the process group, so a wrapper such as a shell cannot leave Claude running."""
-        if live.proc.returncode is None:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(live.proc.pid, signal.SIGKILL)
+        live.proc.signal_group(signal.SIGKILL)
 
     async def _read(self, chat_id: str, live: _Live) -> None:
-        """Follows the event file until Claude exits, then reads what is left."""
-        exited = asyncio.ensure_future(live.proc.wait())
+        """Follows the event file until Claude exits, then reads what is left. It saves its
+        place after each line that changes the chat, so a later runner goes on from there."""
         rest, too_long = b"", False
         with open(live.folder / "out.jsonl", "rb") as events:
-            while True:
-                done = exited.done()
+            events.seek(live.offset)
+            while not live.detached:
+                done = live.proc.exited.done()
                 chunk = events.read(1024 * 1024)
                 if not chunk:
                     if done:
@@ -380,17 +501,25 @@ class ChatRunner:
                     await asyncio.sleep(READ_EVERY_S)
                     continue
                 *lines, rest = (rest + chunk).split(b"\n")
+                changed = False
                 for line in lines:
+                    live.offset += len(line) + 1
                     if line.strip() and not too_long:
                         self._handle(chat_id, live, line)
+                        changed = changed or not line.startswith(STREAM_EVENT)
+                if changed:
+                    _write_atomic(live.folder / "offset", str(live.offset))
                 if len(rest) > LINE_LIMIT and not too_long:
                     log.warning(
                         "chat %s: a line from Claude is longer than %d bytes", chat_id, LINE_LIMIT
                     )
                     too_long, rest = True, b""
                     self._kill(live)
-        code = await exited
-        live.pipe.close()
+        if live.detached:
+            return
+        code = _read_int(live.folder / "exit")
+        if live.pipe:
+            live.pipe.close()
         for name in list(live.timers):
             live.disarm(name)
         if self._live.get(chat_id) is live:
@@ -406,7 +535,7 @@ class ChatRunner:
             self._set_draft(chat_id, live, "")
             if live.end_reason:
                 self._fail(chat_id, live.end_reason)
-            elif live.stopping or code in (-9, -15, 137, 143):
+            elif live.stopping or code in (None, 137, 143):
                 self._fail(chat_id, "Claude stopped.")
             else:
                 detail = err_text.strip().splitlines()[-1] if err_text.strip() else ""
@@ -482,7 +611,7 @@ class ChatRunner:
 
     def _write(self, live: _Live, line: bytes) -> None:
         """Queues bytes on Claude's input. The pipe buffer holds them; a dead pipe kills Claude."""
-        if live.pipe.is_closing():
+        if live.pipe is None or live.pipe.is_closing():
             self._kill(live)
             return
         live.pipe.write(line)

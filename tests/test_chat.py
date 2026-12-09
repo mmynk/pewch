@@ -1,5 +1,6 @@
 import asyncio
 import os
+import signal
 
 import pytest
 from conftest import FAKE_CLAUDE
@@ -12,7 +13,7 @@ from tracker.chat import ChatError, ChatRunner, claude_args, interrupt_line, too
 async def runner(store, tmp_path):
     r = ChatRunner(store, FAKE_CLAUDE, tmp_path, tmp_path / "run", timeout=20)
     yield r
-    await r.close()
+    await r.close(keep=False)
 
 
 async def until(check, what="condition"):
@@ -111,7 +112,7 @@ async def test_idle_process_ends_and_the_next_message_resumes_the_session(store,
     await until(lambda: not runner._live, "the idle exit")
     await runner.send("c1", "again")
     await finish(runner, "c1")
-    await runner.close()
+    await runner.close(keep=False)
     assert roles(store, "c1")[-1] == ("assistant", "resume 1: again")
 
 
@@ -219,7 +220,7 @@ async def test_a_turn_over_the_time_limit_is_ended(store, tmp_path):
     store.create_chat("c1")
     await runner.send("c1", "DEAF")
     await finish(runner, "c1")
-    await runner.close()
+    await runner.close(keep=False)
     assert roles(store, "c1")[-1] == ("error", "Claude did not finish in 0 minutes.")
 
 
@@ -292,8 +293,8 @@ async def test_close_ends_every_process(runner, store):
     await runner.send("c1", "SLOW")
     await until(lambda: runner.draft("c1"), "the first words")
     proc = runner._live["c1"].proc
-    await runner.close()
-    assert proc.returncode is not None
+    await runner.close(keep=False)
+    assert not proc.alive
     assert not runner._live
 
 
@@ -336,7 +337,7 @@ async def test_a_message_right_after_an_idle_exit_starts_a_new_process(runner, s
     old = runner._live["c1"].proc
     runner._retire(runner._live["c1"])
     await runner.send("c1", "again")
-    assert old.returncode is not None
+    assert not old.alive
     await finish(runner, "c1")
     assert roles(store, "c1")[-1] == ("assistant", "resume 1: again")
 
@@ -384,7 +385,7 @@ async def test_a_session_live_in_another_process_is_refused(store, tmp_path):
     store.create_chat("c2")
     await runner.send("c2", "hi")
     await finish(runner, "c2")
-    await runner.close()
+    await runner.close(keep=False)
     assert asked == ["c1"]
     assert store.chat_messages("c1") == []
 
@@ -417,6 +418,63 @@ async def test_stop_kills_claude_inside_a_wrapper_shell(store, tmp_path, monkeyp
     group = runner._live["c1"].proc.pid
     await runner.stop("c1")
     await finish(runner, "c1")
-    await runner.close()
+    await runner.close(keep=False)
     with pytest.raises(ProcessLookupError):
         os.killpg(group, 0)
+
+
+async def test_a_new_runner_attaches_to_claude_and_gets_the_answer(store, tmp_path):
+    first = ChatRunner(store, FAKE_CLAUDE, tmp_path, tmp_path / "run")
+    store.create_chat("c1")
+    await first.send("c1", "SLOWER")
+    await until(lambda: first.draft("c1"), "the first words")
+    pid = first._live["c1"].proc.pid
+    await first.close()
+    os.killpg(pid, 0)
+    second = ChatRunner(store, FAKE_CLAUDE, tmp_path, tmp_path / "run")
+    assert await second.attach() == ["c1"]
+    assert second.running("c1")
+    await finish(second, "c1")
+    await second.send("c1", "again")
+    await finish(second, "c1")
+    await second.close(keep=False)
+    assert roles(store, "c1") == [
+        ("user", "SLOWER"),
+        ("tool", "Read /x/note.txt"),
+        ("assistant", "new 1: SLOWER"),
+        ("user", "again"),
+        ("tool", "Read /x/note.txt"),
+        ("assistant", "new 2: again"),
+    ]
+
+
+async def test_attach_reads_what_an_ended_claude_left_and_removes_its_folder(store, tmp_path):
+    first = ChatRunner(store, FAKE_CLAUDE, tmp_path, tmp_path / "run")
+    store.create_chat("c1")
+    await first.send("c1", "hello")
+    pid = first._live["c1"].proc.pid
+    await first.close()
+    out = tmp_path / "run" / "c1" / "out.jsonl"
+    await until(lambda: b'"type": "result"' in out.read_bytes(), "the answer in the file")
+    os.killpg(pid, signal.SIGTERM)
+    await until(lambda: not os.path.exists(f"/proc/{pid}"), "the exit")
+    second = ChatRunner(store, FAKE_CLAUDE, tmp_path, tmp_path / "run")
+    assert await second.attach() == ["c1"]
+    await until(lambda: not second._live, "the end of the old events")
+    assert roles(store, "c1")[-1] == ("assistant", "new 1: hello")
+    assert store.chat("c1")["state"] == "idle"
+    assert not (tmp_path / "run" / "c1").exists()
+
+
+async def test_attach_never_signals_a_pid_that_now_belongs_to_another_program(store, tmp_path):
+    folder = tmp_path / "run" / "c1"
+    folder.mkdir(parents=True)
+    (folder / "pid").write_text(str(os.getpid()))
+    (folder / "out.jsonl").write_bytes(b"")
+    store.create_chat("c1")
+    runner = ChatRunner(store, FAKE_CLAUDE, tmp_path, tmp_path / "run")
+    await runner.attach()
+    assert not runner._live["c1"].proc.alive
+    runner._kill(runner._live["c1"])
+    await until(lambda: not runner._live, "the end")
+    assert not folder.exists()

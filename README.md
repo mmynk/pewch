@@ -23,6 +23,11 @@ wrapper shell cannot leave Claude running. Claude is not tied to the tracker by 
 a named pipe and writes its events to a file, in a private folder per chat under `run/` next to
 the database. The folder goes when the process ends.
 
+A stop, restart or `--reload` of the server leaves every Claude process running, with its
+background tasks. On start, the server finds each folder, checks that its process id still runs
+Claude from that folder, and reads the events from where the last server stopped. A message
+that waits in the queue during a restart is lost, because only the server holds it.
+
 The server listens on a Unix socket, `$XDG_RUNTIME_DIR/tracker/tracker.sock`. Its folder is
 open to your user only, so no other account on the desktop can reach the tracker. That
 matters because a chat runs Claude as you. To open it from a laptop, forward a local port to
@@ -121,7 +126,6 @@ session (`--resume`). At most 4 processes run at a time.
 A chat runs Claude with your normal settings, tools and MCP servers, in auto mode
 (`--permission-mode auto --permission-prompts none`). Nobody sees a permission prompt, so an
 action that needs your approval is refused, and the chat shows it as "Blocked: <tool> <command>".
-A restart of the server stops a running answer.
 
 The sidebar also lists the Claude Code sessions on this desktop: the live ones from
 `claude agents --json`, then the most recent transcripts under `~/.claude/projects`.

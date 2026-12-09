@@ -39,7 +39,7 @@ async def client(aiohttp_client, store, docs, tmp_path):
         store, FAKE_CLAUDE, tmp_path, tmp_path / "run", live_elsewhere=sessions.is_live
     )
     yield await aiohttp_client(create_app(store, plugins, syncer, chat, sessions))
-    await chat.close()
+    await chat.close(keep=False)
 
 
 async def test_import_then_list(client):

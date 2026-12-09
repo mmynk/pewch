@@ -151,6 +151,9 @@ def main() -> None:
     app = create_app(store, plugins, syncer, chat, sessions)
 
     async def lifecycle(app: web.Application):
+        attached = await chat.attach()
+        if attached:
+            logging.info("attached to %d running chats", len(attached))
         syncer.start()
         yield
         await chat.close()
