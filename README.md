@@ -102,8 +102,9 @@ The tracker serves only `.html`, `.md`, `.txt`, `.css` and `.svg` files. It refu
 `/chat` holds chats with Claude Code on this desktop. Each chat is one Claude session, run
 by one long-lived process (`claude -p --input-format stream-json`) in `--chat-cwd`, which is
 `~` by default. Each message goes to that process, and the page shows the answer word
-by word. A finished answer shows its Markdown formatting. Stop interrupts the answer and keeps
-the process. A process with no message for 15 minutes ends, and the next message resumes the
+by word. A finished answer shows its Markdown formatting. A message sent while Claude works waits
+at the bottom of the chat. Claude reads it at its next step, as in the terminal, and it moves
+into the chat at that point. Stop interrupts the answer and keeps the process. A process with no message for 15 minutes ends, and the next message resumes the
 session (`--resume`). At most 4 processes run at a time.
 
 A chat can only read: it gets the Read, Grep and Glob tools, no MCP servers, and the

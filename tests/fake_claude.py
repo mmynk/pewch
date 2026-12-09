@@ -4,7 +4,8 @@ Each reply names the session mode and the turn number, so a test sees which proc
 `agents --json` prints FAKE_CLAUDE_AGENTS. "WHERE" answers with the working folder.
 "FAIL" ends with an error result. "NOLOGIN" sends Claude Code's own login notice.
 "CRASH" exits 2 with no result. "SLOW" streams until an interrupt arrives.
-"DEAF" streams and ignores the interrupt.
+"DEAF" streams and ignores the interrupt. "WAIT" reads one more message within 2 seconds
+and answers both in the same turn. "SLOWER" streams its answer slowly.
 After its input closes, the fake waits a little before it exits, as Claude does.
 """
 
@@ -51,6 +52,26 @@ def delta(text):
 
 def text_block(text):
     emit({"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}})
+
+
+def replay(message):
+    if "--replay-user-messages" in argv:
+        emit({**message, "isReplay": True})
+
+
+def wait_for_more():
+    """Reads messages sent during the turn, as Claude does between tool calls."""
+    taken = []
+    for _ in range(40):
+        try:
+            message = inbox.get(timeout=0.05)
+        except queue.Empty:
+            continue
+        if message and message.get("type") == "user":
+            replay(message)
+            taken.append(message["message"]["content"])
+            break
+    return taken
 
 
 def interrupted(deaf):
@@ -104,11 +125,13 @@ def answer(turn, prompt):
     )
     emit({"type": "assistant", "message": {"content": [{"type": "thinking", "thinking": "."}]}})
     reply = f"{mode} {turn}: {prompt}"
+    if prompt == "WAIT":
+        reply = f"{mode} {turn}: WAIT + " + " + ".join(wait_for_more())
     if prompt == "WHERE":
         reply = f"{mode} {turn}: {os.getcwd()}"
     for word in reply.split(" "):
         delta(word + " ")
-        time.sleep(0.06)
+        time.sleep(0.3 if prompt == "SLOWER" else 0.06)
     text_block(reply)
     if prompt == "FAIL":
         emit(
@@ -128,5 +151,6 @@ turn = 0
 while (message := inbox.get()) is not None:
     if message.get("type") == "user":
         turn += 1
+        replay(message)
         answer(turn, message["message"]["content"])
 time.sleep(0.3)

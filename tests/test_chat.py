@@ -35,6 +35,7 @@ def test_args_stream_both_ways_and_allow_only_read_tools():
     args = claude_args("abc", resume=False)
     assert args[args.index("--input-format") + 1] == "stream-json"
     assert args[args.index("--output-format") + 1] == "stream-json"
+    assert "--replay-user-messages" in args
     assert "--include-partial-messages" in args
     assert args[args.index("--tools") + 1] == "Read,Grep,Glob"
     assert args[args.index("--permission-mode") + 1] == "dontAsk"
@@ -106,14 +107,53 @@ async def test_stop_interrupts_the_turn_and_keeps_the_process(runner, store):
     store.create_chat("c1")
     await runner.send("c1", "SLOW")
     await until(lambda: runner.draft("c1").startswith("tick"), "the first words")
-    with pytest.raises(ChatError, match="still answering"):
-        await runner.send("c1", "more")
+    await runner.send("c1", "queued before the stop")
     await runner.stop("c1")
+    with pytest.raises(ChatError, match="stopping"):
+        await runner.send("c1", "more")
     await finish(runner, "c1")
-    assert roles(store, "c1")[-2:] == [("assistant", "tick tick"), ("error", "Stopped.")]
+    assert roles(store, "c1")[-3:] == [
+        ("assistant", "tick tick"),
+        ("error", "Stopped."),
+        ("user", "queued before the stop"),
+    ]
     await runner.send("c1", "after")
     await finish(runner, "c1")
     assert roles(store, "c1")[-1] == ("assistant", "new 2: after")
+
+
+async def test_a_message_during_a_turn_is_read_in_that_turn(runner, store):
+    store.create_chat("c1")
+    await runner.send("c1", "WAIT")
+    await asyncio.sleep(0.3)
+    await runner.send("c1", "and this")
+    assert runner.running("c1")
+    await finish(runner, "c1")
+    assert roles(store, "c1")[-1] == ("assistant", "new 1: WAIT + and this")
+    assert [r for r, _ in roles(store, "c1")] == ["user", "tool", "user", "assistant"]
+    assert roles(store, "c1")[2] == ("user", "and this")
+
+
+async def test_a_message_after_the_last_step_gets_its_own_turn(runner, store, monkeypatch):
+    states = []
+    record = store.set_chat_state
+    monkeypatch.setattr(
+        store, "set_chat_state", lambda c, s, **kw: (states.append(s), record(c, s, **kw))
+    )
+    store.create_chat("c1")
+    await runner.send("c1", "SLOWER")
+    await until(lambda: runner.draft("c1"), "the first words")
+    await runner.send("c1", "next")
+    assert runner.queued("c1") == ["next"]
+    assert "next" not in [t for _, t in roles(store, "c1")]
+    await finish(runner, "c1")
+    assert [m for m in roles(store, "c1") if m[0] == "assistant"] == [
+        ("assistant", "new 1: SLOWER"),
+        ("assistant", "new 2: next"),
+    ]
+    assert runner.queued("c1") == []
+    assert store.chat("c1")["state"] == "idle"
+    assert states.index("idle") == len(states) - 1
 
 
 async def test_stop_kills_a_process_that_ignores_the_interrupt(runner, store, monkeypatch):
@@ -220,12 +260,13 @@ async def test_missing_command_is_refused_and_keeps_no_message(store, tmp_path):
 
 async def test_two_messages_at_once_start_one_process(runner, store):
     store.create_chat("c1")
-    results = await asyncio.gather(
-        runner.send("c1", "hello"), runner.send("c1", "again"), return_exceptions=True
-    )
-    assert [type(r).__name__ for r in results] == ["NoneType", "ChatError"]
+    await asyncio.gather(runner.send("c1", "hello"), runner.send("c1", "again"))
+    assert len(runner._live) == 1
     await finish(runner, "c1")
-    assert roles(store, "c1")[-1] == ("assistant", "new 1: hello")
+    assert [m for m in roles(store, "c1") if m[0] == "assistant"] == [
+        ("assistant", "new 1: hello"),
+        ("assistant", "new 2: again"),
+    ]
 
 
 async def test_a_message_right_after_an_idle_exit_starts_a_new_process(runner, store):

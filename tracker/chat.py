@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import signal
+from collections import deque
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -65,6 +66,7 @@ def claude_args(session_id: str, resume: bool, fork_from: str | None = None) -> 
         "stream-json",
         "--verbose",
         "--include-partial-messages",
+        "--replay-user-messages",
         "--tools",
         READ_TOOLS,
         "--strict-mcp-config",
@@ -113,6 +115,9 @@ class _Live:
     draft: str = ""
     draft_due: bool = False
     turn_error: str = ""
+    unread: deque[str | None] = field(default_factory=deque)
+    """One entry per message Claude has not read yet. A message sent during a turn keeps its
+    text here, and goes into the chat when Claude reads it; any other entry is None."""
     timers: dict[str, asyncio.TimerHandle] = field(default_factory=dict)
 
     def arm(self, name: str, delay: float, callback: Callable[[], None]) -> None:
@@ -143,6 +148,7 @@ class ChatRunner:
         self._live_elsewhere = live_elsewhere
         self._live: dict[str, _Live] = {}
         self._draft_listeners: list[DraftListener] = []
+        self._queue_listeners: list[Callable[[str], None]] = []
         self._requests = 0
         self._starting = asyncio.Lock()
 
@@ -157,6 +163,15 @@ class ChatRunner:
     def on_draft(self, listener: DraftListener) -> None:
         """Calls listener(chat_id, text) with the answer so far, at most every DRAFT_EVERY_S."""
         self._draft_listeners.append(listener)
+
+    def queued(self, chat_id: str) -> list[str]:
+        """Messages sent during a turn that Claude has not read yet, oldest first."""
+        live = self._live.get(chat_id)
+        return [t for t in live.unread if t is not None] if live and live.busy else []
+
+    def on_queue(self, listener: Callable[[str], None]) -> None:
+        """Calls listener(chat_id) when a message joins the queue of a busy chat."""
+        self._queue_listeners.append(listener)
 
     def running(self, chat_id: str) -> bool:
         live = self._live.get(chat_id)
@@ -177,8 +192,8 @@ class ChatRunner:
             raise ChatError(f"the message is longer than {MAX_TEXT} characters")
         async with self._starting:
             live = self._live.get(chat_id)
-            if live and live.busy:
-                raise ChatError("Claude is still answering in this chat")
+            if live and live.busy and live.stopping:
+                raise ChatError("Claude is stopping; send the message when it has stopped")
             if live and live.reader and live.proc.stdin and live.proc.stdin.is_closing():
                 await live.reader
                 live = None
@@ -186,10 +201,15 @@ class ChatRunner:
                 live = await self._start(self._store.chat(chat_id) or chat)
             assert live.proc.stdin
             live.disarm("idle")
-            live.busy, live.stopping, live.draft, live.turn_error = True, False, "", ""
-        self._store.add_chat_message(chat_id, "user", text)
-        self._store.set_chat_state(chat_id, "running")
-        live.arm("turn", self._timeout, lambda: self._give_up(live))
+            queued = live.busy
+            live.unread.append(text if queued else None)
+            if not queued:
+                self._begin_turn(live)
+        if queued:
+            self._notify_queue(chat_id)
+        else:
+            self._store.add_chat_message(chat_id, "user", text)
+            self._store.set_chat_state(chat_id, "running")
         try:
             live.proc.stdin.write(user_line(text))
             await live.proc.stdin.drain()
@@ -328,21 +348,44 @@ class ChatRunner:
                     self._set_draft(chat_id, live, "")
                 elif block.get("type") == "tool_use":
                     self._store.add_chat_message(chat_id, "tool", tool_line(block))
+        elif kind == "user" and event.get("isReplay"):
+            if live.unread and (text := live.unread.popleft()) is not None:
+                self._store.add_chat_message(chat_id, "user", text)
+            if not live.busy:
+                self._begin_turn(live)
+                self._store.set_chat_state(chat_id, "running")
         elif kind == "result":
             self._finish_turn(chat_id, live, event)
+
+    def _begin_turn(self, live: _Live) -> None:
+        live.busy, live.stopping, live.draft, live.turn_error = True, False, "", ""
+        live.arm("turn", self._timeout, lambda: self._give_up(live))
 
     def _finish_turn(self, chat_id: str, live: _Live, result: dict[str, Any]) -> None:
         live.disarm("turn")
         live.disarm("stop")
-        stopped, live.busy, live.stopping = live.stopping, False, False
+        stopped = live.stopping
         self._set_draft(chat_id, live, "")
         if result.get("is_error"):
             text = "Stopped." if stopped else str(result.get("result") or result.get("subtype"))
             if text != live.turn_error:
                 log.warning("chat %s: turn failed: %s", chat_id, text[:500])
                 self._store.add_chat_message(chat_id, "error", text[:2000])
+        if stopped:
+            for text in live.unread:
+                if text is not None:
+                    self._store.add_chat_message(chat_id, "user", text)
+            live.unread.clear()
+        if live.unread:
+            self._begin_turn(live)
+            return
+        live.busy, live.stopping = False, False
         self._store.set_chat_state(chat_id, "idle")
         live.arm("idle", self._idle_s, lambda: self._retire(live))
+
+    def _notify_queue(self, chat_id: str) -> None:
+        for listener in self._queue_listeners:
+            listener(chat_id)
 
     def _set_draft(self, chat_id: str, live: _Live, text: str) -> None:
         live.draft = text

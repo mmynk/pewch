@@ -178,12 +178,14 @@ async function loadChat() {
   sent = body.messages.filter((m) => m.role === "user" && !m.text.startsWith("<")).map((m) => m.text);
   const items = body.messages.flatMap(messageEl);
   if (running) items.push(h("div", { id: "working", class: "working" }, "Claude is working..."));
+  for (const text of body.chat.queued) {
+    items.push(h("div", { class: "msg user queued", title: "Claude reads this at its next step." }, text));
+  }
   log.replaceChildren(...items);
   showDraft(body.draft);
   if (atBottom || body.messages.length !== shownCount) log.scrollTop = log.scrollHeight;
   shownCount = body.messages.length;
   document.getElementById("stop").hidden = !running;
-  document.getElementById("send").disabled = running;
   const branch = body.chat.fork_from && !body.chat.session_started;
   document.getElementById("state").textContent = branch
     ? "Branch: your first message starts a copy of the session."
@@ -266,6 +268,9 @@ document.getElementById("stop").addEventListener("click", () => current && api(`
 const events = new EventSource("/api/events");
 reloadOnRestart(events);
 events.addEventListener("version", refresh);
+events.addEventListener("queue", (e) => {
+  if (JSON.parse(e.data).chat === current) loadChat();
+});
 events.addEventListener("draft", (e) => {
   const { chat, text } = JSON.parse(e.data);
   if (chat === current) showDraft(text);
