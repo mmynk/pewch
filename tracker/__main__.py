@@ -67,9 +67,8 @@ def main() -> None:
     )
     parser.add_argument(
         "--claude-command",
-        default=os.environ.get("TRACKER_CLAUDE_COMMAND", "claude"),
-        help="command that starts Claude Code, split like a shell line; default "
-        "$TRACKER_CLAUDE_COMMAND or claude",
+        default="claude",
+        help="command that starts Claude Code, split like a shell line",
     )
     parser.add_argument(
         "--log-file",

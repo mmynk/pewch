@@ -9,17 +9,11 @@ tracker reads review state by itself, and it never writes to another system.
 uv run tracker --db ~/tracker/tracker.db
 ```
 
-Chats start `claude` directly, without your shell's functions. When a shell function adds
-the settings Claude needs, such as Bedrock and the AWS profile, start Claude through that
-shell. Otherwise every chat answers "Not logged in". With fish:
-
-```sh
-uv run tracker --db ~/tracker/tracker.db --reload \
-  --claude-command "fish -c 'claude \$argv' --"
-```
-
-To keep that choice for every start, set it once in fish:
-`set -Ux TRACKER_CLAUDE_COMMAND "fish -c 'claude \$argv' --"`. The option overrides the variable.
+Chats start `claude` directly, so Claude reads its login from `~/.claude/settings.json`,
+not from shell functions or aliases. For Bedrock, its `env` block needs
+`"CLAUDE_CODE_USE_BEDROCK": "1"`, `AWS_PROFILE` and `AWS_REGION`. Without them every chat
+answers "Not logged in". `--claude-command` starts Claude another way, for example through
+a wrapper script.
 
 Warnings and errors, such as a failed chat turn, also go to `tracker.log` next to the
 database (`--log-file` sets another path). The file leaves out the request log.

@@ -34,9 +34,8 @@ STOP_GRACE_S = 10.0
 EXIT_GRACE_S = 5.0
 NOT_LOGGED_IN = "Not logged in"
 LOGIN_HINT = (
-    "The tracker starts Claude without the settings your shell adds. Start the tracker with "
-    "a --claude-command, or set TRACKER_CLAUDE_COMMAND, that loads them. With fish: "
-    "--claude-command \"fish -c 'claude $argv' --\". See Run in the README."
+    "Claude reads its login from ~/.claude/settings.json, not from your shell. For Bedrock, "
+    'put "CLAUDE_CODE_USE_BEDROCK": "1" and AWS_PROFILE in its "env" block. See Run in the README.'
 )
 SYNTHETIC_MODEL = "<synthetic>"
 """Claude Code writes its own notices, such as a login failure, as messages from this model."""
