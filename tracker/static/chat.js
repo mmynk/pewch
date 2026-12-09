@@ -260,8 +260,8 @@ async function loadChat() {
   }
   held = body.chat.queued.filter((q) => q.cancellable);
   for (const q of body.chat.queued) {
-    const note = q.cancellable ? "waiting · Up edits it, Esc cancels it" : "sent · Claude reads it at its next step";
-    items.push(h("div", { class: "msg user queued" }, q.text, h("span", { class: "note" }, note)));
+    items.push(h("div", { class: "msg user queued" }, q.text,
+      h("span", { class: "note" }, q.cancellable ? "Waiting" : "Sent")));
   }
   log.replaceChildren(...items);
   for (const d of log.querySelectorAll("details[data-key]")) {

@@ -31,17 +31,17 @@
   <main>
     <div id="empty" class="hint">
       <p>Ask Claude about the code and docs on this desktop, or pick up a session.</p>
-      <p class="mute"><b>Continue</b> moves an ended session here. <b>Branch</b> copies a session into a new chat and leaves the original as it is. Use Branch for a session that is still open in a terminal.</p>
-      <p class="mute">Claude has the same tools as in a terminal, in auto mode. An action that needs your approval is blocked.</p>
     </div>
     <div id="log" class="log" hidden></div>
     <button id="new-below" class="new-below" type="button" hidden>New messages ↓</button>
     <form id="composer" class="composer">
-      <textarea id="text" rows="3" placeholder="Message Claude. Enter sends, Shift+Enter adds a line, Up recalls a message, Esc cancels."></textarea>
-      <div class="actions">
-        <span id="state" class="mute"></span>
-        <button id="stop" type="button" hidden>Stop</button>
-        <button id="send" class="primary" type="submit">Send</button>
+      <div class="box">
+        <textarea id="text" rows="2" placeholder="Message Claude"></textarea>
+        <div class="actions">
+          <span id="state" class="mute"></span>
+          <button id="stop" type="button" hidden>Stop</button>
+          <button id="send" class="primary" type="submit">Send</button>
+        </div>
       </div>
     </form>
   </main>
