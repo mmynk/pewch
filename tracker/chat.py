@@ -12,6 +12,8 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
+import signal
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -30,6 +32,8 @@ LINE_LIMIT = 16 * 1024 * 1024
 DRAFT_EVERY_S = 0.15
 STOP_GRACE_S = 10.0
 EXIT_GRACE_S = 5.0
+SYNTHETIC_MODEL = "<synthetic>"
+"""Claude Code writes its own notices, such as a login failure, as messages from this model."""
 
 DraftListener = Callable[[str, str], None]
 LiveCheck = Callable[[str], Awaitable[bool]]
@@ -99,6 +103,7 @@ class _Live:
     end_reason: str = ""
     draft: str = ""
     draft_due: bool = False
+    turn_error: str = ""
     timers: dict[str, asyncio.TimerHandle] = field(default_factory=dict)
 
     def arm(self, name: str, delay: float, callback: Callable[[], None]) -> None:
@@ -172,7 +177,7 @@ class ChatRunner:
                 live = await self._start(self._store.chat(chat_id) or chat)
             assert live.proc.stdin
             live.disarm("idle")
-            live.busy, live.stopping, live.draft = True, False, ""
+            live.busy, live.stopping, live.draft, live.turn_error = True, False, "", ""
         self._store.add_chat_message(chat_id, "user", text)
         self._store.set_chat_state(chat_id, "running")
         live.arm("turn", self._timeout, lambda: self._give_up(live))
@@ -233,6 +238,7 @@ class ChatRunner:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 limit=LINE_LIMIT,
+                start_new_session=True,
             )
         except OSError as err:
             raise ChatError(f"cannot start Claude: {err}") from None
@@ -253,8 +259,10 @@ class ChatRunner:
         self._kill(live)
 
     def _kill(self, live: _Live) -> None:
+        """Kills the process group, so a wrapper such as a shell cannot leave Claude running."""
         if live.proc.returncode is None:
-            live.proc.kill()
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(live.proc.pid, signal.SIGKILL)
 
     async def _read(self, chat_id: str, live: _Live) -> None:
         assert live.proc.stdout
@@ -297,9 +305,14 @@ class ChatRunner:
             if delta.get("type") == "text_delta":
                 self._set_draft(chat_id, live, live.draft + str(delta.get("text", "")))
         elif kind == "assistant":
-            for block in event.get("message", {}).get("content", []):
+            message = event.get("message", {})
+            synthetic = message.get("model") == SYNTHETIC_MODEL
+            for block in message.get("content", []):
                 if block.get("type") == "text" and block.get("text", "").strip():
-                    self._store.add_chat_message(chat_id, "assistant", block["text"])
+                    if synthetic:
+                        live.turn_error = block["text"]
+                    role = "error" if synthetic else "assistant"
+                    self._store.add_chat_message(chat_id, role, block["text"])
                     self._set_draft(chat_id, live, "")
                 elif block.get("type") == "tool_use":
                     self._store.add_chat_message(chat_id, "tool", tool_line(block))
@@ -313,7 +326,8 @@ class ChatRunner:
         self._set_draft(chat_id, live, "")
         if result.get("is_error"):
             text = "Stopped." if stopped else str(result.get("result") or result.get("subtype"))
-            self._store.add_chat_message(chat_id, "error", text[:2000])
+            if text != live.turn_error:
+                self._store.add_chat_message(chat_id, "error", text[:2000])
         self._store.set_chat_state(chat_id, "idle")
         live.arm("idle", self._idle_s, lambda: self._retire(live))
 

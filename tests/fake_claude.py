@@ -2,8 +2,9 @@
 
 Each reply names the session mode and the turn number, so a test sees which process answered.
 `agents --json` prints FAKE_CLAUDE_AGENTS. "WHERE" answers with the working folder.
-"FAIL" ends with an error result. "CRASH" exits 2 with no result. "SLOW" streams until
-an interrupt arrives. "DEAF" streams and ignores the interrupt.
+"FAIL" ends with an error result. "NOLOGIN" sends Claude Code's own login notice.
+"CRASH" exits 2 with no result. "SLOW" streams until an interrupt arrives.
+"DEAF" streams and ignores the interrupt.
 After its input closes, the fake waits a little before it exits, as Claude does.
 """
 
@@ -78,6 +79,16 @@ def answer(turn, prompt):
         sys.stderr.write("first line\nfatal: no credentials\n")
         sys.stderr.flush()
         sys.exit(2)
+    if prompt == "NOLOGIN":
+        notice = "Not logged in · Please run /login"
+        emit(
+            {
+                "type": "assistant",
+                "message": {"model": "<synthetic>", "content": [{"type": "text", "text": notice}]},
+            }
+        )
+        emit({"type": "result", "subtype": "success", "is_error": True, "result": notice})
+        return
     if prompt in ("SLOW", "DEAF"):
         stream_until_interrupt(deaf=prompt == "DEAF")
         return

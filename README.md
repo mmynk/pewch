@@ -9,6 +9,18 @@ tracker reads review state by itself, and it never writes to another system.
 uv run tracker --db ~/tracker/tracker.db
 ```
 
+Chats start `claude` directly, without your shell's functions. When a shell function adds
+the settings Claude needs, such as Bedrock and the AWS profile, start Claude through that
+shell. Otherwise every chat answers "Not logged in". With fish:
+
+```sh
+uv run tracker --db ~/tracker/tracker.db --reload \
+  --claude-command "fish -c 'claude \$argv' --"
+```
+
+The tracker starts each chat in its own process group and stops the whole group, so a
+wrapper shell cannot leave Claude running.
+
 The server listens on `127.0.0.1:8765` only. To open it from a laptop, start a tunnel and
 open <http://localhost:8765>:
 

@@ -1,4 +1,5 @@
 import asyncio
+import os
 
 import pytest
 from conftest import FAKE_CLAUDE
@@ -142,6 +143,16 @@ async def test_error_result_is_shown(runner, store):
     assert store.chat("c1")["state"] == "idle"
 
 
+async def test_a_claude_code_notice_shows_once_as_an_error(runner, store):
+    store.create_chat("c1")
+    await runner.send("c1", "NOLOGIN")
+    await finish(runner, "c1")
+    assert roles(store, "c1") == [
+        ("user", "NOLOGIN"),
+        ("error", "Not logged in · Please run /login"),
+    ]
+
+
 async def test_crash_shows_the_last_stderr_line(runner, store):
     store.create_chat("c1")
     await runner.send("c1", "CRASH")
@@ -279,3 +290,24 @@ async def test_a_failed_live_check_refuses_the_resume(store, tmp_path):
     store.create_chat("c1", session_started=True)
     with pytest.raises(ChatError, match="cannot check .* did not answer"):
         await runner.send("c1", "hi")
+
+
+async def test_stop_kills_claude_inside_a_wrapper_shell(store, tmp_path, monkeypatch):
+    monkeypatch.setattr(chat_mod, "STOP_GRACE_S", 0.3)
+    wrapper = [
+        "sh",
+        "-c",
+        'exec_child() { "$@"; }; exec_child "$@"; echo after',
+        "sh",
+        *FAKE_CLAUDE,
+    ]
+    runner = ChatRunner(store, wrapper, tmp_path)
+    store.create_chat("c1")
+    await runner.send("c1", "DEAF")
+    await until(lambda: runner.draft("c1"), "the first words")
+    group = runner._live["c1"].proc.pid
+    await runner.stop("c1")
+    await finish(runner, "c1")
+    await runner.close()
+    with pytest.raises(ProcessLookupError):
+        os.killpg(group, 0)
