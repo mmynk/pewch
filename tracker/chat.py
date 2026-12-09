@@ -1,7 +1,9 @@
-"""Chats with Claude Code. Each chat is one Claude session, and each message is one headless run.
+"""Chats with Claude Code. Each chat is one Claude session, run by one long-lived process.
 
-A run can only read files: it gets the Read, Grep and Glob tools, no MCP servers, and
+The process reads user messages as stream-json lines on stdin and writes events on stdout.
+A process can only read files: it gets the Read, Grep and Glob tools, no MCP servers, and
 `dontAsk`, so any other action is refused instead of waiting for an approval nobody sees.
+Only one process may drive a session, so the runner never starts a second one for a chat.
 """
 
 from __future__ import annotations
@@ -10,7 +12,8 @@ import asyncio
 import contextlib
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -21,8 +24,14 @@ log = logging.getLogger(__name__)
 READ_TOOLS = "Read,Grep,Glob"
 DENIED_PATHS = ("~/.aws/**", "~/.ssh/**", "~/.claude/**", "**/.env")
 MAX_TEXT = 20_000
-MAX_RUNNING = 3
+MAX_LIVE = 4
 STDERR_TAIL = 2_000
+LINE_LIMIT = 16 * 1024 * 1024
+DRAFT_EVERY_S = 0.15
+STOP_GRACE_S = 10.0
+EXIT_GRACE_S = 5.0
+
+DraftListener = Callable[[str, str], None]
 
 
 class ChatError(RuntimeError):
@@ -34,9 +43,12 @@ def claude_args(session_id: str, resume: bool) -> list[str]:
     denied = [f"Read({p})" for p in DENIED_PATHS]
     return [
         "-p",
+        "--input-format",
+        "stream-json",
         "--output-format",
         "stream-json",
         "--verbose",
+        "--include-partial-messages",
         "--tools",
         READ_TOOLS,
         "--strict-mcp-config",
@@ -48,6 +60,20 @@ def claude_args(session_id: str, resume: bool) -> list[str]:
     ]
 
 
+def user_line(text: str) -> bytes:
+    message = {"type": "user", "message": {"role": "user", "content": text}}
+    return (json.dumps(message) + "\n").encode()
+
+
+def interrupt_line(request_id: str) -> bytes:
+    request = {
+        "type": "control_request",
+        "request_id": request_id,
+        "request": {"subtype": "interrupt"},
+    }
+    return (json.dumps(request) + "\n").encode()
+
+
 def tool_line(block: dict[str, Any]) -> str:
     name = str(block.get("name", "tool"))
     args = block.get("input") or {}
@@ -55,22 +81,63 @@ def tool_line(block: dict[str, Any]) -> str:
     return f"{name} {detail}".strip()[:300]
 
 
+@dataclass
+class _Live:
+    proc: asyncio.subprocess.Process
+    started: bool
+    stderr: asyncio.Task[bytes]
+    reader: asyncio.Task[None] | None = None
+    busy: bool = False
+    stopping: bool = False
+    end_reason: str = ""
+    draft: str = ""
+    draft_due: bool = False
+    timers: dict[str, asyncio.TimerHandle] = field(default_factory=dict)
+
+    def arm(self, name: str, delay: float, callback: Callable[[], None]) -> None:
+        self.disarm(name)
+        self.timers[name] = asyncio.get_running_loop().call_later(delay, callback)
+
+    def disarm(self, name: str) -> None:
+        handle = self.timers.pop(name, None)
+        if handle:
+            handle.cancel()
+
+
 class ChatRunner:
-    def __init__(self, store: Store, command: Sequence[str], cwd: Path, timeout: float = 1800.0):
+    def __init__(
+        self,
+        store: Store,
+        command: Sequence[str],
+        cwd: Path,
+        timeout: float = 1800.0,
+        idle_s: float = 900.0,
+    ):
         self._store = store
         self._command = list(command)
         self._cwd = cwd
         self._timeout = timeout
-        self._runs: dict[str, asyncio.Task[None]] = {}
-        self._procs: dict[str, asyncio.subprocess.Process] = {}
+        self._idle_s = idle_s
+        self._live: dict[str, _Live] = {}
+        self._draft_listeners: list[DraftListener] = []
+        self._requests = 0
+        self._starting = asyncio.Lock()
 
     @property
     def cwd(self) -> Path:
         return self._cwd
 
+    def on_draft(self, listener: DraftListener) -> None:
+        """Calls listener(chat_id, text) with the answer so far, at most every DRAFT_EVERY_S."""
+        self._draft_listeners.append(listener)
+
     def running(self, chat_id: str) -> bool:
-        run = self._runs.get(chat_id)
-        return run is not None and not run.done()
+        live = self._live.get(chat_id)
+        return live is not None and live.busy
+
+    def draft(self, chat_id: str) -> str:
+        live = self._live.get(chat_id)
+        return live.draft if live else ""
 
     async def send(self, chat_id: str, text: str) -> None:
         chat = self._store.chat(chat_id)
@@ -81,92 +148,163 @@ class ChatRunner:
             raise ChatError("the message is empty")
         if len(text) > MAX_TEXT:
             raise ChatError(f"the message is longer than {MAX_TEXT} characters")
-        if self.running(chat_id):
-            raise ChatError("Claude is still answering in this chat")
-        if sum(1 for run in self._runs.values() if not run.done()) >= MAX_RUNNING:
-            raise ChatError(f"{MAX_RUNNING} chats are running; wait for one to finish")
+        async with self._starting:
+            live = self._live.get(chat_id)
+            if live and live.busy:
+                raise ChatError("Claude is still answering in this chat")
+            if live and live.reader and live.proc.stdin and live.proc.stdin.is_closing():
+                await live.reader
+                live = None
+            if live is None:
+                started = self._store.chat(chat_id) or chat
+                live = await self._start(chat_id, resume=started["session_started"])
+            assert live.proc.stdin
+            live.disarm("idle")
+            live.busy, live.stopping, live.draft = True, False, ""
         self._store.add_chat_message(chat_id, "user", text)
         self._store.set_chat_state(chat_id, "running")
-        self._runs[chat_id] = asyncio.ensure_future(
-            self._run(chat_id, text, resume=chat["session_started"])
-        )
+        live.arm("turn", self._timeout, lambda: self._give_up(live))
+        try:
+            live.proc.stdin.write(user_line(text))
+            await live.proc.stdin.drain()
+        except (BrokenPipeError, ConnectionResetError):
+            self._kill(live)
 
     async def stop(self, chat_id: str) -> None:
-        proc = self._procs.get(chat_id)
-        if proc and proc.returncode is None:
-            proc.terminate()
+        live = self._live.get(chat_id)
+        if live is None or not live.busy or live.stopping or live.proc.stdin is None:
+            return
+        live.stopping = True
+        self._requests += 1
+        live.arm("stop", STOP_GRACE_S, lambda: self._kill(live))
+        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+            live.proc.stdin.write(interrupt_line(f"stop-{self._requests}"))
+            await live.proc.stdin.drain()
 
     async def close(self) -> None:
-        for chat_id in list(self._procs):
-            await self.stop(chat_id)
-        runs = [run for run in self._runs.values() if not run.done()]
-        if runs:
-            await asyncio.wait(runs, timeout=10)
+        lives = list(self._live.values())
+        for live in lives:
+            self._retire(live)
+        readers = [live.reader for live in lives if live.reader]
+        if readers:
+            _, slow = await asyncio.wait(readers, timeout=EXIT_GRACE_S)
+            for live in lives:
+                if live.reader in slow:
+                    self._kill(live)
+            if slow:
+                await asyncio.wait(slow, timeout=EXIT_GRACE_S)
 
-    async def _run(self, chat_id: str, text: str, resume: bool) -> None:
-        argv = [*self._command, *claude_args(chat_id, resume)]
-        got_result = False
-        err_text = ""
+    async def _start(self, chat_id: str, resume: bool) -> _Live:
+        if len(self._live) >= MAX_LIVE:
+            idle = [live for live in self._live.values() if not live.busy]
+            if not idle:
+                raise ChatError(f"{MAX_LIVE} chats are answering; wait for one to finish")
+            self._retire(idle[0])
         try:
             proc = await asyncio.create_subprocess_exec(
-                *argv,
+                *self._command,
+                *claude_args(chat_id, resume),
                 cwd=self._cwd,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
-                limit=16 * 1024 * 1024,
+                limit=LINE_LIMIT,
             )
         except OSError as err:
-            self._fail(chat_id, f"cannot start Claude: {err}")
-            return
-        self._procs[chat_id] = proc
-        assert proc.stdin and proc.stdout and proc.stderr
-        stderr = asyncio.ensure_future(proc.stderr.read())
-        proc.stdin.write(text.encode())
-        proc.stdin.close()
-        try:
-            async with asyncio.timeout(self._timeout):
-                while line := await proc.stdout.readline():
-                    got_result |= self._handle(chat_id, line)
-                await proc.wait()
-        except TimeoutError:
-            proc.kill()
-            await proc.wait()
-            self._fail(chat_id, f"Claude did not finish in {self._timeout / 60:.0f} minutes")
-            return
-        finally:
-            self._procs.pop(chat_id, None)
-            with contextlib.suppress(Exception):
-                err_text = (await stderr).decode(errors="replace")[-STDERR_TAIL:]
-        if proc.returncode != 0 and not got_result:
-            reason = "stopped" if proc.returncode in (-15, 143) else f"exit {proc.returncode}"
-            detail = err_text.strip().splitlines()[-1] if err_text.strip() else ""
-            self._fail(chat_id, f"Claude {reason}. {detail}".strip())
-            return
-        self._store.set_chat_state(chat_id, "idle")
+            raise ChatError(f"cannot start Claude: {err}") from None
+        assert proc.stderr
+        live = _Live(proc=proc, started=resume, stderr=asyncio.ensure_future(proc.stderr.read()))
+        self._live[chat_id] = live
+        live.reader = asyncio.ensure_future(self._read(chat_id, live))
+        return live
 
-    def _handle(self, chat_id: str, line: bytes) -> bool:
-        """Stores one stream-json event. Returns True for the final result event."""
+    def _retire(self, live: _Live) -> None:
+        """Ends an idle process by closing its input. A later message resumes the session."""
+        live.disarm("idle")
+        if live.proc.stdin and not live.proc.stdin.is_closing():
+            live.proc.stdin.close()
+
+    def _give_up(self, live: _Live) -> None:
+        live.end_reason = f"Claude did not finish in {self._timeout / 60:.0f} minutes."
+        self._kill(live)
+
+    def _kill(self, live: _Live) -> None:
+        if live.proc.returncode is None:
+            live.proc.kill()
+
+    async def _read(self, chat_id: str, live: _Live) -> None:
+        assert live.proc.stdout
+        try:
+            while line := await live.proc.stdout.readline():
+                self._handle(chat_id, live, line)
+        except ValueError:
+            log.warning("chat %s: a line from Claude is longer than %d bytes", chat_id, LINE_LIMIT)
+            self._kill(live)
+        code = await live.proc.wait()
+        for name in list(live.timers):
+            live.disarm(name)
+        if self._live.get(chat_id) is live:
+            del self._live[chat_id]
+        err_text = ""
+        with contextlib.suppress(Exception):
+            err_text = (await live.stderr).decode(errors="replace")[-STDERR_TAIL:]
+        if live.busy:
+            live.busy = False
+            self._set_draft(chat_id, live, "")
+            if live.end_reason:
+                self._fail(chat_id, live.end_reason)
+            elif live.stopping or code in (-9, -15, 137, 143):
+                self._fail(chat_id, "Claude stopped.")
+            else:
+                detail = err_text.strip().splitlines()[-1] if err_text.strip() else ""
+                self._fail(chat_id, f"Claude exit {code}. {detail}".strip())
+
+    def _handle(self, chat_id: str, live: _Live, line: bytes) -> None:
         try:
             event = json.loads(line)
         except ValueError:
-            return False
+            return
         kind = event.get("type")
-        if kind == "system" and event.get("subtype") == "init":
+        if kind == "system" and event.get("subtype") == "init" and not live.started:
+            live.started = True
             self._store.set_chat_state(chat_id, "running", session_started=True)
+        elif kind == "stream_event":
+            delta = event.get("event", {}).get("delta", {})
+            if delta.get("type") == "text_delta":
+                self._set_draft(chat_id, live, live.draft + str(delta.get("text", "")))
         elif kind == "assistant":
             for block in event.get("message", {}).get("content", []):
                 if block.get("type") == "text" and block.get("text", "").strip():
                     self._store.add_chat_message(chat_id, "assistant", block["text"])
+                    self._set_draft(chat_id, live, "")
                 elif block.get("type") == "tool_use":
                     self._store.add_chat_message(chat_id, "tool", tool_line(block))
         elif kind == "result":
-            if event.get("is_error"):
-                self._store.add_chat_message(
-                    chat_id, "error", str(event.get("result") or event.get("subtype"))[:2000]
-                )
-            return True
-        return False
+            self._finish_turn(chat_id, live, event)
+
+    def _finish_turn(self, chat_id: str, live: _Live, result: dict[str, Any]) -> None:
+        live.disarm("turn")
+        live.disarm("stop")
+        stopped, live.busy, live.stopping = live.stopping, False, False
+        self._set_draft(chat_id, live, "")
+        if result.get("is_error"):
+            text = "Stopped." if stopped else str(result.get("result") or result.get("subtype"))
+            self._store.add_chat_message(chat_id, "error", text[:2000])
+        self._store.set_chat_state(chat_id, "idle")
+        live.arm("idle", self._idle_s, lambda: self._retire(live))
+
+    def _set_draft(self, chat_id: str, live: _Live, text: str) -> None:
+        live.draft = text
+        if live.draft_due:
+            return
+        live.draft_due = True
+
+        def flush() -> None:
+            live.draft_due = False
+            for listener in self._draft_listeners:
+                listener(chat_id, live.draft)
+
+        asyncio.get_running_loop().call_later(DRAFT_EVERY_S, flush)
 
     def _fail(self, chat_id: str, message: str) -> None:
         log.warning("chat %s: %s", chat_id, message)

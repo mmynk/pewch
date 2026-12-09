@@ -1,17 +1,27 @@
-"""Stand-in for `claude -p --output-format stream-json`. The prompt on stdin picks the case.
+"""Stand-in for a long-lived `claude -p --input-format stream-json`. Each message picks the case.
 
-Every reply names the session flag it got, so a test can see --session-id or --resume.
-"FAIL" ends with an error result, "CRASH" exits 2 with no result, "SLOW" waits to be stopped.
+Each reply names the session mode and the turn number, so a test sees which process answered.
+"FAIL" ends with an error result. "CRASH" exits 2 with no result. "SLOW" streams until
+an interrupt arrives. "DEAF" streams and ignores the interrupt.
+After its input closes, the fake waits a little before it exits, as Claude does.
 """
 
 import json
+import queue
 import sys
+import threading
 import time
 
 argv = sys.argv[1:]
-prompt = sys.stdin.read()
 mode = "resume" if "--resume" in argv else "new"
 session = argv[argv.index("--resume" if mode == "resume" else "--session-id") + 1]
+inbox: queue.Queue = queue.Queue()
+
+
+def read_stdin():
+    for line in sys.stdin:
+        inbox.put(json.loads(line))
+    inbox.put(None)
 
 
 def emit(event):
@@ -19,39 +29,81 @@ def emit(event):
     sys.stdout.flush()
 
 
-if prompt == "CRASH":
-    sys.stderr.write("first line\nfatal: no credentials\n")
-    sys.exit(2)
-emit(
-    {
-        "type": "system",
-        "subtype": "init",
-        "session_id": session,
-        "tools": argv[argv.index("--tools") + 1],
-    }
-)
-if prompt == "SLOW":
-    time.sleep(30)
-emit(
-    {
-        "type": "assistant",
-        "message": {
-            "content": [
-                {"type": "tool_use", "name": "Read", "input": {"file_path": "/x/note.txt"}},
-            ]
-        },
-    }
-)
-emit({"type": "assistant", "message": {"content": [{"type": "thinking", "thinking": "..."}]}})
-emit({"type": "assistant", "message": {"content": [{"type": "text", "text": f"{mode}: {prompt}"}]}})
-if prompt == "FAIL":
+def delta(text):
     emit(
         {
-            "type": "result",
-            "subtype": "error_during_execution",
-            "is_error": True,
-            "result": "model error",
+            "type": "stream_event",
+            "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": text}},
         }
     )
-else:
-    emit({"type": "result", "subtype": "success", "is_error": False, "result": f"{mode}: {prompt}"})
+
+
+def text_block(text):
+    emit({"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}})
+
+
+def interrupted(deaf):
+    try:
+        message = inbox.get(timeout=0.05)
+    except queue.Empty:
+        return False
+    if message and message.get("type") == "control_request" and not deaf:
+        emit({"type": "control_response", "response": {"request_id": message["request_id"]}})
+        return True
+    return False
+
+
+def stream_until_interrupt(deaf):
+    for _ in range(600):
+        delta("tick ")
+        if interrupted(deaf):
+            text_block("tick tick")
+            emit({"type": "result", "subtype": "error_during_execution", "is_error": True})
+            return
+
+
+def answer(turn, prompt):
+    emit({"type": "system", "subtype": "init", "session_id": session})
+    if prompt == "CRASH":
+        sys.stderr.write("first line\nfatal: no credentials\n")
+        sys.stderr.flush()
+        sys.exit(2)
+    if prompt in ("SLOW", "DEAF"):
+        stream_until_interrupt(deaf=prompt == "DEAF")
+        return
+    emit(
+        {
+            "type": "assistant",
+            "message": {
+                "content": [
+                    {"type": "tool_use", "name": "Read", "input": {"file_path": "/x/note.txt"}},
+                ]
+            },
+        }
+    )
+    emit({"type": "assistant", "message": {"content": [{"type": "thinking", "thinking": "."}]}})
+    reply = f"{mode} {turn}: {prompt}"
+    for word in reply.split(" "):
+        delta(word + " ")
+        time.sleep(0.06)
+    text_block(reply)
+    if prompt == "FAIL":
+        emit(
+            {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": True,
+                "result": "model error",
+            }
+        )
+    else:
+        emit({"type": "result", "subtype": "success", "is_error": False, "result": reply})
+
+
+threading.Thread(target=read_stdin, daemon=True).start()
+turn = 0
+while (message := inbox.get()) is not None:
+    if message.get("type") == "user":
+        turn += 1
+        answer(turn, message["message"]["content"])
+time.sleep(0.3)

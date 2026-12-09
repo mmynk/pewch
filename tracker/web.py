@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -12,6 +13,7 @@ from aiohttp import web
 
 from .chat import ChatError, ChatRunner
 from .docs import MARKDOWN, Doc, DocIndex, is_public, render_markdown
+from .markup import safe_html
 from .model import LINK_KINDS, PRIORITIES, STATUSES, InvalidTask, parse_task
 from .plugins import Plugin
 from .store import Store
@@ -22,6 +24,11 @@ STATIC = Path(__file__).parent / "static"
 LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]", "::1"})
 HEARTBEAT_S = 25.0
 MAX_TASKS_PER_IMPORT = 500
+PAGE_CSP = (
+    "default-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; "
+    "form-action 'self'; frame-ancestors 'none'"
+)
+"""Chat answers are inserted as HTML, so the page must not run a script that the HTML carries."""
 BOOT_ID = uuid.uuid4().hex
 """Changes on each server start. A page that sees a new value reloads, so it runs the new code."""
 
@@ -34,26 +41,30 @@ CHAT: web.AppKey[ChatRunner] = web.AppKey("chat", ChatRunner)
 
 
 class Hub:
-    """Fans each new store version out to every open event stream."""
+    """Fans each event out to every open event stream."""
 
     def __init__(self) -> None:
-        self._queues: set[asyncio.Queue[int | None]] = set()
+        self._queues: set[asyncio.Queue[tuple[str, str] | None]] = set()
 
     def publish(self, version: int) -> None:
+        self.send("version", str(version))
+
+    def send(self, event: str, data: str) -> None:
+        """Data must be one line."""
         for queue in self._queues:
-            queue.put_nowait(version)
+            queue.put_nowait((event, data))
 
     def close(self) -> None:
         """Ends every stream, so a shutdown does not wait for idle clients."""
         for queue in self._queues:
             queue.put_nowait(None)
 
-    def subscribe(self) -> asyncio.Queue[int | None]:
-        queue: asyncio.Queue[int | None] = asyncio.Queue()
+    def subscribe(self) -> asyncio.Queue[tuple[str, str] | None]:
+        queue: asyncio.Queue[tuple[str, str] | None] = asyncio.Queue()
         self._queues.add(queue)
         return queue
 
-    def unsubscribe(self, queue: asyncio.Queue[int | None]) -> None:
+    def unsubscribe(self, queue: asyncio.Queue[tuple[str, str] | None]) -> None:
         self._queues.discard(queue)
 
 
@@ -182,13 +193,14 @@ async def get_events(request: web.Request) -> web.StreamResponse:
         await response.write(f"event: version\ndata: {request.app[STORE].version}\n\n".encode())
         while True:
             try:
-                version = await asyncio.wait_for(queue.get(), HEARTBEAT_S)
+                item = await asyncio.wait_for(queue.get(), HEARTBEAT_S)
             except TimeoutError:
                 await response.write(b": heartbeat\n\n")
                 continue
-            if version is None:
+            if item is None:
                 break
-            await response.write(f"event: version\ndata: {version}\n\n".encode())
+            event, data = item
+            await response.write(f"event: {event}\ndata: {data}\n\n".encode())
     except (ConnectionResetError, asyncio.CancelledError):
         pass
     finally:
@@ -274,7 +286,10 @@ async def get_doc(request: web.Request) -> web.StreamResponse:
 
 
 async def chat_page(request: web.Request) -> web.FileResponse:
-    return web.FileResponse(STATIC / "chat.html", headers={"Cache-Control": "no-cache"})
+    return web.FileResponse(
+        STATIC / "chat.html",
+        headers={"Cache-Control": "no-cache", "Content-Security-Policy": PAGE_CSP},
+    )
 
 
 def _chat_view(request: web.Request, chat: dict[str, Any]) -> dict[str, Any]:
@@ -302,7 +317,16 @@ def _chat_or_404(request: web.Request) -> dict[str, Any]:
 async def get_chat(request: web.Request) -> web.Response:
     chat = _chat_or_404(request)
     messages = request.app[STORE].chat_messages(chat["id"])
-    return web.json_response({"chat": _chat_view(request, chat), "messages": messages})
+    for message in messages:
+        if message["role"] == "assistant":
+            message["html"] = safe_html(message["text"])
+    return web.json_response(
+        {
+            "chat": _chat_view(request, chat),
+            "messages": messages,
+            "draft": request.app[CHAT].draft(chat["id"]),
+        }
+    )
 
 
 async def post_chat_message(request: web.Request) -> web.Response:
@@ -347,6 +371,9 @@ def create_app(
     app.on_response_prepare.append(no_cache_static)
     hub = Hub()
     store.on_change(hub.publish)
+    chat.on_draft(
+        lambda chat_id, text: hub.send("draft", json.dumps({"chat": chat_id, "text": text}))
+    )
     app[STORE] = store
     app[PLUGINS] = plugins
     app[SYNCER] = syncer

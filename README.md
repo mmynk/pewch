@@ -87,14 +87,22 @@ The tracker serves only `.html`, `.md`, `.txt`, `.css` and `.svg` files. It refu
 
 ## Chat
 
-`/chat` holds chats with Claude Code on this desktop. Each chat is one Claude session. Each
-message starts one headless run (`claude -p --resume <session>`) in `--chat-cwd`, which is
-`~` by default. The page shows each answer and each file Claude reads as it arrives.
+`/chat` holds chats with Claude Code on this desktop. Each chat is one Claude session, run
+by one long-lived process (`claude -p --input-format stream-json`) in `--chat-cwd`, which is
+`~` by default. Each message goes to that process, and the page shows the answer word
+by word. A finished answer shows its Markdown formatting. Stop interrupts the answer and keeps
+the process. A process with no message for 15 minutes ends, and the next message resumes the
+session (`--resume`). At most 4 processes run at a time.
 
 A chat can only read: it gets the Read, Grep and Glob tools, no MCP servers, and the
 `dontAsk` mode, so Claude refuses any other action instead of waiting for an approval. Reads
 under `~/.aws`, `~/.ssh` and `~/.claude` are denied. A restart of the server
 stops a running answer.
+
+The page inserts each answer as HTML. The server builds that HTML with a tag allowlist: raw
+HTML in an answer shows as text, a link keeps only an `http`, `https` or `mailto` target, and
+an image shows as its alt text. The chat page also sends a Content-Security-Policy that blocks
+inline scripts.
 
 ## Add a project
 

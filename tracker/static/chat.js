@@ -28,6 +28,34 @@ async function loadList() {
       h("div", { class: "when" }, c.running ? h("span", { class: "busy" }, "working · ") : null, ago(c.updated_at)))));
 }
 
+function messageEl(m) {
+  const el = h("div", { class: `msg ${m.role}`, title: m.at });
+  // The server builds html with a tag allowlist, and the page CSP blocks any script in it.
+  if (m.html !== undefined) el.innerHTML = m.html;
+  else el.textContent = m.text;
+  return el;
+}
+
+function nearBottom(log) {
+  return log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+}
+
+function showDraft(text) {
+  const log = document.getElementById("log");
+  let el = document.getElementById("draft");
+  if (!text) {
+    if (el) el.remove();
+    return;
+  }
+  const atBottom = nearBottom(log);
+  if (!el) {
+    el = h("div", { id: "draft", class: "msg assistant draft" });
+    log.insertBefore(el, document.getElementById("working"));
+  }
+  el.textContent = text;
+  if (atBottom) log.scrollTop = log.scrollHeight;
+}
+
 async function loadChat() {
   const log = document.getElementById("log");
   document.getElementById("empty").hidden = Boolean(current);
@@ -35,10 +63,11 @@ async function loadChat() {
   if (!current) return;
   const body = await api(`/api/chats/${current}`);
   const running = body.chat.running;
-  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
-  const items = body.messages.map((m) => h("div", { class: `msg ${m.role}`, title: m.at }, m.text));
-  if (running) items.push(h("div", { class: "working" }, "Claude is working..."));
+  const atBottom = nearBottom(log);
+  const items = body.messages.map(messageEl);
+  if (running) items.push(h("div", { id: "working", class: "working" }, "Claude is working..."));
   log.replaceChildren(...items);
+  showDraft(body.draft);
   if (atBottom || body.messages.length !== shownCount) log.scrollTop = log.scrollHeight;
   shownCount = body.messages.length;
   document.getElementById("stop").hidden = !running;
@@ -95,4 +124,8 @@ document.getElementById("stop").addEventListener("click", () => current && api(`
 const events = new EventSource("/api/events");
 reloadOnRestart(events);
 events.addEventListener("version", refresh);
+events.addEventListener("draft", (e) => {
+  const { chat, text } = JSON.parse(e.data);
+  if (chat === current) showDraft(text);
+});
 refresh();

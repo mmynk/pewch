@@ -1,4 +1,5 @@
 import asyncio
+import json
 
 import pytest
 from conftest import FAKE_CLAUDE, review_state
@@ -33,7 +34,8 @@ async def client(aiohttp_client, store, docs, tmp_path):
     plugins = {"demo": Plugin(name="demo", label="Demo", docs_root=docs)}
     syncer = Syncer(store, plugins, fetch, ctx=None, interval=3600)
     chat = ChatRunner(store, FAKE_CLAUDE, tmp_path)
-    return await aiohttp_client(create_app(store, plugins, syncer, chat))
+    yield await aiohttp_client(create_app(store, plugins, syncer, chat))
+    await chat.close()
 
 
 async def test_import_then_list(client):
@@ -189,6 +191,9 @@ async def test_chat_round_trip(client):
             break
         await asyncio.sleep(0.05)
     assert [m["role"] for m in body["messages"]] == ["user", "tool", "assistant"]
+    assert body["messages"][2]["html"] == "<p>new 1: hi</p>"
+    assert "html" not in body["messages"][0]
+    assert body["draft"] == ""
     listed = await (await client.get("/api/chats")).json()
     assert [c["title"] for c in listed["chats"]] == ["hi"]
 
@@ -206,3 +211,27 @@ async def test_chat_write_from_another_site_is_refused(client):
         "/api/chats", data="{}", headers={**JSON, "Origin": "https://evil.example"}
     )
     assert resp.status == 403
+
+
+async def test_chat_page_forbids_inline_scripts(client):
+    resp = await client.get("/chat")
+    csp = resp.headers["Content-Security-Policy"]
+    assert "default-src 'self'" in csp
+    assert "unsafe-inline" not in csp
+
+
+async def test_event_stream_sends_the_answer_so_far(client):
+    events = await client.get("/api/events")
+    chat_id = (await (await client.post("/api/chats", data="{}", headers=JSON)).json())["id"]
+    await client.post(f"/api/chats/{chat_id}/messages", json={"text": "SLOW"})
+    for _ in range(200):
+        line = await asyncio.wait_for(events.content.readline(), 5)
+        if line == b"event: draft\n":
+            data = json.loads((await events.content.readline()).removeprefix(b"data: "))
+            break
+    else:
+        raise AssertionError("no draft event")
+    assert data["chat"] == chat_id
+    assert data["text"].startswith("tick")
+    await client.post(f"/api/chats/{chat_id}/stop", json={})
+    events.close()
