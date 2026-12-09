@@ -1,6 +1,9 @@
+import sqlite3
+
 from conftest import review_state
 
 from tracker.model import parse_task
+from tracker.store import Store
 
 
 def test_upsert_stores_a_row_and_bumps_the_version(store):
@@ -53,3 +56,31 @@ def test_unchanged_review_state_does_not_bump(store):
     store.set_review_state(review_state("PR-1"))
     assert store.set_review_state(review_state("PR-1")) is False
     assert store.version == 1
+
+
+def test_an_older_database_gains_the_chat_columns(tmp_path):
+    path = tmp_path / "old.db"
+    db = sqlite3.connect(path)
+    db.execute(
+        "CREATE TABLE chats (id TEXT PRIMARY KEY, title TEXT NOT NULL, session_started INTEGER"
+        " NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'idle', created_at TEXT NOT NULL,"
+        " updated_at TEXT NOT NULL)"
+    )
+    db.execute("INSERT INTO chats VALUES ('c1', 'old', 1, 'idle', 'a', 'b')")
+    db.commit()
+    db.close()
+    s = Store(path)
+    assert (s.chat("c1")["cwd"], s.chat("c1")["fork_from"]) == (None, None)
+    s.create_chat("c2", cwd="/w", fork_from="c1")
+    assert (s.chat("c2")["cwd"], s.chat("c2")["fork_from"]) == ("/w", "c1")
+    s.close()
+
+
+def test_replace_chat_messages_swaps_the_history(store):
+    store.create_chat("c1")
+    store.add_chat_message("c1", "user", "first")
+    store.replace_chat_messages("c1", [("user", "a"), ("assistant", "b")])
+    assert [(m["role"], m["text"]) for m in store.chat_messages("c1")] == [
+        ("user", "a"),
+        ("assistant", "b"),
+    ]

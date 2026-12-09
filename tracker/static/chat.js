@@ -19,9 +19,54 @@ async function api(path, body) {
   return res.json();
 }
 
+function folderName(path) {
+  return path.split("/").filter(Boolean).pop() || path;
+}
+
+async function openSession(id, action) {
+  try {
+    const { id: chatId } = await api(`/api/sessions/${id}/${action}`, {});
+    showError("");
+    await open(chatId);
+    loadSessions();
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+function sessionEl(s) {
+  const where = s.hosted ? `in Chats here · ${ago(s.updated_at)}`
+    : s.live ? `open in another process · ${s.status}` : `ended ${ago(s.updated_at)}`;
+  const go = s.hosted
+    ? h("button", { type: "button", onclick: () => open(s.id) }, "Open")
+    : h("button", {
+        type: "button",
+        disabled: s.live,
+        title: s.live ? "End the session in its terminal first, or branch it." : "Move this session here.",
+        onclick: () => openSession(s.id, "continue"),
+      }, "Continue");
+  return h("li", { class: s.id === current ? "on" : "" },
+    h("div", { class: "title", title: s.title }, s.title),
+    h("div", { class: "when", title: s.cwd }, `${folderName(s.cwd)} · ${where}`),
+    h("div", { class: "row" }, go,
+      h("button", { type: "button", title: "Copy into a new chat.", onclick: () => openSession(s.id, "branch") }, "Branch")));
+}
+
+async function loadSessions() {
+  try {
+    const body = await api("/api/sessions");
+    const note = document.getElementById("sessions-error");
+    note.hidden = !body.error;
+    note.textContent = body.error ? `Cannot tell which sessions are open: ${body.error}` : "";
+    document.getElementById("sessions").replaceChildren(...body.sessions.map(sessionEl));
+  } catch (err) {
+    showError(String(err));
+  }
+}
+
 async function loadList() {
   const body = await api("/api/chats");
-  document.getElementById("cwd").textContent = `Claude reads in ${body.cwd}`;
+  if (!current) document.getElementById("cwd").textContent = `New chats read in ${body.cwd}`;
   document.getElementById("chats").replaceChildren(...body.chats.map((c) =>
     h("li", { class: c.id === current ? "on" : "", onclick: () => open(c.id) },
       h("div", { class: "title" }, c.title),
@@ -63,6 +108,7 @@ async function loadChat() {
   if (!current) return;
   const body = await api(`/api/chats/${current}`);
   const running = body.chat.running;
+  document.getElementById("cwd").textContent = `Claude reads in ${body.chat.cwd}`;
   const atBottom = nearBottom(log);
   const items = body.messages.map(messageEl);
   if (running) items.push(h("div", { id: "working", class: "working" }, "Claude is working..."));
@@ -72,7 +118,10 @@ async function loadChat() {
   shownCount = body.messages.length;
   document.getElementById("stop").hidden = !running;
   document.getElementById("send").disabled = running;
-  document.getElementById("state").textContent = body.chat.session_started ? "" : "New session";
+  const branch = body.chat.fork_from && !body.chat.session_started;
+  document.getElementById("state").textContent = branch
+    ? "Branch: your first message starts a copy of the session."
+    : body.chat.session_started ? "" : "New session";
 }
 
 async function open(id) {
@@ -119,6 +168,8 @@ document.getElementById("text").addEventListener("keydown", (e) => {
   }
 });
 
+document.getElementById("reload-sessions").addEventListener("click", loadSessions);
+
 document.getElementById("stop").addEventListener("click", () => current && api(`/api/chats/${current}/stop`, {}));
 
 const events = new EventSource("/api/events");
@@ -129,3 +180,4 @@ events.addEventListener("draft", (e) => {
   if (chat === current) showDraft(text);
 });
 refresh();
+loadSessions();

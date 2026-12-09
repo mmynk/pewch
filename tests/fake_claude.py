@@ -1,19 +1,29 @@
 """Stand-in for a long-lived `claude -p --input-format stream-json`. Each message picks the case.
 
 Each reply names the session mode and the turn number, so a test sees which process answered.
+`agents --json` prints FAKE_CLAUDE_AGENTS. "WHERE" answers with the working folder.
 "FAIL" ends with an error result. "CRASH" exits 2 with no result. "SLOW" streams until
 an interrupt arrives. "DEAF" streams and ignores the interrupt.
 After its input closes, the fake waits a little before it exits, as Claude does.
 """
 
 import json
+import os
 import queue
 import sys
 import threading
 import time
 
 argv = sys.argv[1:]
-mode = "resume" if "--resume" in argv else "new"
+if argv[:2] == ["agents", "--json"]:
+    sys.stdout.write(os.environ.get("FAKE_CLAUDE_AGENTS", "[]"))
+    sys.exit(int(os.environ.get("FAKE_CLAUDE_AGENTS_EXIT", "0")))
+if "--fork-session" in argv:
+    mode = "fork"
+elif "--resume" in argv:
+    mode = "resume"
+else:
+    mode = "new"
 session = argv[argv.index("--resume" if mode == "resume" else "--session-id") + 1]
 inbox: queue.Queue = queue.Queue()
 
@@ -83,6 +93,8 @@ def answer(turn, prompt):
     )
     emit({"type": "assistant", "message": {"content": [{"type": "thinking", "thinking": "."}]}})
     reply = f"{mode} {turn}: {prompt}"
+    if prompt == "WHERE":
+        reply = f"{mode} {turn}: {os.getcwd()}"
     for word in reply.split(" "):
         delta(word + " ")
         time.sleep(0.06)

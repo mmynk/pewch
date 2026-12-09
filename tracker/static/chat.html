@@ -18,11 +18,16 @@
 <div class="chat">
   <aside>
     <button id="new" class="primary" type="button">New chat</button>
+    <h2>Chats here</h2>
     <ol id="chats"></ol>
+    <h2>Sessions on this desktop <button id="reload-sessions" class="link" type="button">Refresh</button></h2>
+    <p id="sessions-error" class="mute small" hidden></p>
+    <ol id="sessions"></ol>
   </aside>
   <main>
     <div id="empty" class="hint">
-      <p>Ask Claude about the code and docs on this desktop.</p>
+      <p>Ask Claude about the code and docs on this desktop, or pick up a session.</p>
+      <p class="mute"><b>Continue</b> moves an ended session here. <b>Branch</b> copies a session into a new chat and leaves the original as it is. Use Branch for a session that is still open in a terminal.</p>
       <p class="mute">Claude can read files here: Read, Grep and Glob. It cannot edit files, run commands or use MCP tools.</p>
     </div>
     <div id="log" class="log" hidden></div>

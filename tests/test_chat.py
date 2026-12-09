@@ -223,3 +223,59 @@ async def test_a_message_right_after_an_idle_exit_starts_a_new_process(runner, s
     assert old.returncode is not None
     await finish(runner, "c1")
     assert roles(store, "c1")[-1] == ("assistant", "resume 1: again")
+
+
+def test_fork_args_name_the_source_and_the_new_session():
+    assert claude_args("new", resume=False, fork_from="old")[-5:] == [
+        "--resume",
+        "old",
+        "--fork-session",
+        "--session-id",
+        "new",
+    ]
+    assert claude_args("new", resume=True, fork_from="old")[-2:] == ["--resume", "new"]
+
+
+async def test_a_chat_runs_in_its_own_folder_and_a_branch_forks(runner, store, tmp_path):
+    folder = tmp_path / "project"
+    folder.mkdir()
+    store.create_chat("c1", cwd=str(folder), fork_from="old")
+    await runner.send("c1", "WHERE")
+    await finish(runner, "c1")
+    assert roles(store, "c1")[-1] == ("assistant", f"fork 1: {folder}")
+    assert store.chat("c1")["session_started"] is True
+
+
+async def test_a_missing_folder_is_refused(runner, store, tmp_path):
+    store.create_chat("c1", cwd=str(tmp_path / "gone"))
+    with pytest.raises(ChatError, match="does not exist"):
+        await runner.send("c1", "hi")
+
+
+async def test_a_session_live_in_another_process_is_refused(store, tmp_path):
+    asked = []
+
+    async def live_elsewhere(session_id):
+        asked.append(session_id)
+        return True
+
+    runner = ChatRunner(store, FAKE_CLAUDE, tmp_path, live_elsewhere=live_elsewhere)
+    store.create_chat("c1", session_started=True)
+    with pytest.raises(ChatError, match="open in another Claude process"):
+        await runner.send("c1", "hi")
+    store.create_chat("c2")
+    await runner.send("c2", "hi")
+    await finish(runner, "c2")
+    await runner.close()
+    assert asked == ["c1"]
+    assert store.chat_messages("c1") == []
+
+
+async def test_a_failed_live_check_refuses_the_resume(store, tmp_path):
+    async def live_elsewhere(session_id):
+        raise RuntimeError("claude agents did not answer")
+
+    runner = ChatRunner(store, FAKE_CLAUDE, tmp_path, live_elsewhere=live_elsewhere)
+    store.create_chat("c1", session_started=True)
+    with pytest.raises(ChatError, match="cannot check .* did not answer"):
+        await runner.send("c1", "hi")

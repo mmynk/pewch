@@ -17,6 +17,7 @@ from .codereview import fetch_review_state
 from .mcp import McpClient
 from .plugins import discover
 from .reload import supervise
+from .sessions import Sessions
 from .store import Store
 from .sync import Syncer
 from .web import create_app
@@ -54,6 +55,12 @@ def main() -> None:
         "--claude-command", default="claude", help="command that starts Claude Code"
     )
     parser.add_argument(
+        "--claude-projects",
+        type=Path,
+        default=Path.home() / ".claude" / "projects",
+        help="folder that holds the Claude Code session transcripts",
+    )
+    parser.add_argument(
         "--reload",
         action="store_true",
         help="restart the server when the tracker source changes; open pages reload too",
@@ -74,8 +81,10 @@ def main() -> None:
         return await fetch_review_state(client, review_id)
 
     syncer = Syncer(store, plugins, fetch, client, interval=args.interval)
-    chat = ChatRunner(store, shlex.split(args.claude_command), args.chat_cwd)
-    app = create_app(store, plugins, syncer, chat)
+    claude = shlex.split(args.claude_command)
+    sessions = Sessions(args.claude_projects, claude)
+    chat = ChatRunner(store, claude, args.chat_cwd, live_elsewhere=sessions.is_live)
+    app = create_app(store, plugins, syncer, chat, sessions)
 
     async def lifecycle(app: web.Application):
         syncer.start()

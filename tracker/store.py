@@ -44,7 +44,9 @@ CREATE TABLE IF NOT EXISTS chats (
     session_started INTEGER NOT NULL DEFAULT 0,
     state TEXT NOT NULL DEFAULT 'idle',
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    cwd TEXT,
+    fork_from TEXT
 );
 CREATE TABLE IF NOT EXISTS chat_messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -56,6 +58,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 """
 
 CHAT_ROLES = ("user", "assistant", "tool", "error")
+CHAT_COLUMNS = "id, title, session_started, state, created_at, updated_at, cwd, fork_from"
 
 
 def now() -> str:
@@ -85,10 +88,18 @@ class Store:
         self._db = sqlite3.connect(str(path), isolation_level=None)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
+        self._add_columns("chats", {"cwd": "TEXT", "fork_from": "TEXT"})
         self._listeners: list[Callable[[int], None]] = []
 
     def close(self) -> None:
         self._db.close()
+
+    def _add_columns(self, table: str, columns: dict[str, str]) -> None:
+        """Adds each column that a database made by an older version lacks."""
+        have = {row[1] for row in self._db.execute(f"PRAGMA table_info({table})")}
+        for name, kind in columns.items():
+            if name not in have:
+                self._db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
 
     def on_change(self, listener: Callable[[int], None]) -> None:
         self._listeners.append(listener)
@@ -179,27 +190,44 @@ class Store:
             for review_id, data, fetched_at, error, error_at in rows
         }
 
-    def create_chat(self, chat_id: str) -> None:
+    def create_chat(
+        self,
+        chat_id: str,
+        title: str = "",
+        cwd: str | None = None,
+        fork_from: str | None = None,
+        session_started: bool = False,
+    ) -> None:
         at = now()
         with self._transaction():
             self._db.execute(
-                "INSERT INTO chats (id, title, created_at, updated_at) VALUES (?, '', ?, ?)",
-                (chat_id, at, at),
+                "INSERT INTO chats (id, title, session_started, created_at, updated_at, cwd,"
+                " fork_from) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (chat_id, title, int(session_started), at, at, cwd, fork_from),
             )
             self._bump()
         self._notify_if(True)
 
+    def replace_chat_messages(self, chat_id: str, messages: Iterable[tuple[str, str]]) -> None:
+        rows = [(chat_id, now(), role, text) for role, text in messages]
+        if any(role not in CHAT_ROLES for _, _, role, _ in rows):
+            raise ValueError("unknown chat role")
+        with self._transaction():
+            self._db.execute("DELETE FROM chat_messages WHERE chat_id = ?", (chat_id,))
+            self._db.executemany(
+                "INSERT INTO chat_messages (chat_id, at, role, text) VALUES (?, ?, ?, ?)", rows
+            )
+            self._db.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (now(), chat_id))
+            self._bump()
+        self._notify_if(True)
+
     def chats(self) -> list[dict[str, Any]]:
-        rows = self._db.execute(
-            "SELECT id, title, session_started, state, created_at, updated_at FROM chats"
-            " ORDER BY updated_at DESC"
-        )
+        rows = self._db.execute(f"SELECT {CHAT_COLUMNS} FROM chats ORDER BY updated_at DESC")
         return [_chat(row) for row in rows]
 
     def chat(self, chat_id: str) -> dict[str, Any] | None:
         row = self._db.execute(
-            "SELECT id, title, session_started, state, created_at, updated_at FROM chats"
-            " WHERE id = ?",
+            f"SELECT {CHAT_COLUMNS} FROM chats WHERE id = ?",
             (chat_id,),
         ).fetchone()
         return _chat(row) if row else None
@@ -279,7 +307,7 @@ class _Transaction:
 
 
 def _chat(row: tuple[Any, ...]) -> dict[str, Any]:
-    chat_id, title, started, state, created_at, updated_at = row
+    chat_id, title, started, state, created_at, updated_at, cwd, fork_from = row
     return {
         "id": chat_id,
         "title": title or "New chat",
@@ -287,6 +315,8 @@ def _chat(row: tuple[Any, ...]) -> dict[str, Any]:
         "state": state,
         "created_at": created_at,
         "updated_at": updated_at,
+        "cwd": cwd,
+        "fork_from": fork_from,
     }
 
 

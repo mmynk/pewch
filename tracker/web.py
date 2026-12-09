@@ -11,11 +11,12 @@ from urllib.parse import quote, urlsplit
 
 from aiohttp import web
 
-from .chat import ChatError, ChatRunner
+from .chat import LIVE_ELSEWHERE, ChatError, ChatRunner
 from .docs import MARKDOWN, Doc, DocIndex, is_public, render_markdown
 from .markup import safe_html
 from .model import LINK_KINDS, PRIORITIES, STATUSES, InvalidTask, parse_task
 from .plugins import Plugin
+from .sessions import LiveListError, Sessions, history, title
 from .store import Store
 from .sync import Syncer
 from .view import task_rows
@@ -38,6 +39,7 @@ SYNCER: web.AppKey[Syncer] = web.AppKey("syncer", Syncer)
 HUB: web.AppKey[Hub] = web.AppKey("hub", object)
 DOCS: web.AppKey[dict[str, DocIndex]] = web.AppKey("docs", dict)
 CHAT: web.AppKey[ChatRunner] = web.AppKey("chat", ChatRunner)
+SESSIONS: web.AppKey[Sessions] = web.AppKey("sessions", Sessions)
 
 
 class Hub:
@@ -293,7 +295,8 @@ async def chat_page(request: web.Request) -> web.FileResponse:
 
 
 def _chat_view(request: web.Request, chat: dict[str, Any]) -> dict[str, Any]:
-    return {**chat, "running": request.app[CHAT].running(chat["id"])}
+    runner = request.app[CHAT]
+    return {**chat, "cwd": chat["cwd"] or str(runner.cwd), "running": runner.running(chat["id"])}
 
 
 async def list_chats(request: web.Request) -> web.Response:
@@ -351,6 +354,52 @@ async def stop_chat(request: web.Request) -> web.Response:
     return web.json_response({"stopping": True}, status=202)
 
 
+async def list_sessions(request: web.Request) -> web.Response:
+    sessions, error = await request.app[SESSIONS].list()
+    hosted = {c["id"] for c in request.app[STORE].chats()}
+    runner = request.app[CHAT]
+    rows = [
+        {**s.to_json(), "live": s.live and not runner.owns(s.id), "hosted": s.id in hosted}
+        for s in sessions
+    ]
+    return web.json_response({"sessions": rows, "error": error})
+
+
+async def _session_or_404(request: web.Request) -> tuple[str, Path, str, str]:
+    session_id = request.match_info["session_id"]
+    found = await request.app[SESSIONS].summary(session_id)
+    if found is None:
+        raise web.HTTPNotFound(text="no transcript for this session")
+    path, summary = found
+    return session_id, path, summary.cwd, title(summary.titles, session_id)
+
+
+async def continue_session(request: web.Request) -> web.Response:
+    session_id, path, cwd, name = await _session_or_404(request)
+    store, runner = request.app[STORE], request.app[CHAT]
+    if not runner.owns(session_id):
+        try:
+            if await request.app[SESSIONS].is_live(session_id):
+                raise web.HTTPConflict(text=LIVE_ELSEWHERE)
+        except LiveListError as err:
+            raise web.HTTPServiceUnavailable(text=str(err)) from None
+        messages = await asyncio.to_thread(history, path)
+        if store.chat(session_id) is None:
+            store.create_chat(session_id, title=name, cwd=cwd, session_started=True)
+        store.replace_chat_messages(session_id, messages)
+    return web.json_response({"id": session_id})
+
+
+async def branch_session(request: web.Request) -> web.Response:
+    session_id, path, cwd, name = await _session_or_404(request)
+    store = request.app[STORE]
+    chat_id = str(uuid.uuid4())
+    messages = await asyncio.to_thread(history, path)
+    store.create_chat(chat_id, title=f"Branch: {name}"[:80], cwd=cwd, fork_from=session_id)
+    store.replace_chat_messages(chat_id, messages)
+    return web.json_response({"id": chat_id}, status=201)
+
+
 def _raw_id(raw: Any) -> Any:
     return raw.get("id") if isinstance(raw, dict) else None
 
@@ -365,7 +414,11 @@ async def _close_streams(app: web.Application) -> None:
 
 
 def create_app(
-    store: Store, plugins: dict[str, Plugin], syncer: Syncer, chat: ChatRunner
+    store: Store,
+    plugins: dict[str, Plugin],
+    syncer: Syncer,
+    chat: ChatRunner,
+    sessions: Sessions,
 ) -> web.Application:
     app = web.Application(middlewares=[local_only])
     app.on_response_prepare.append(no_cache_static)
@@ -379,6 +432,7 @@ def create_app(
     app[SYNCER] = syncer
     app[HUB] = hub
     app[CHAT] = chat
+    app[SESSIONS] = sessions
     app.on_shutdown.append(_close_streams)
     app[DOCS] = {name: DocIndex(p.docs_root) for name, p in plugins.items() if p.docs_root}
     app.router.add_get("/", index)
@@ -394,6 +448,9 @@ def create_app(
     app.router.add_get("/api/chats/{chat_id}", get_chat)
     app.router.add_post("/api/chats/{chat_id}/messages", post_chat_message)
     app.router.add_post("/api/chats/{chat_id}/stop", stop_chat)
+    app.router.add_get("/api/sessions", list_sessions)
+    app.router.add_post("/api/sessions/{session_id}/continue", continue_session)
+    app.router.add_post("/api/sessions/{session_id}/branch", branch_session)
     app.router.add_get("/docs", docs_page)
     app.router.add_get("/docs/", docs_slash)
     app.router.add_get("/api/docs", get_docs)

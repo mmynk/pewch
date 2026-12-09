@@ -6,6 +6,7 @@ from conftest import FAKE_CLAUDE, review_state
 
 from tracker.chat import ChatRunner
 from tracker.plugins import Plugin
+from tracker.sessions import Sessions
 from tracker.sync import Syncer
 from tracker.web import HUB, create_app
 
@@ -33,8 +34,9 @@ async def client(aiohttp_client, store, docs, tmp_path):
 
     plugins = {"demo": Plugin(name="demo", label="Demo", docs_root=docs)}
     syncer = Syncer(store, plugins, fetch, ctx=None, interval=3600)
-    chat = ChatRunner(store, FAKE_CLAUDE, tmp_path)
-    yield await aiohttp_client(create_app(store, plugins, syncer, chat))
+    sessions = Sessions(tmp_path / "projects", FAKE_CLAUDE, cache_s=0)
+    chat = ChatRunner(store, FAKE_CLAUDE, tmp_path, live_elsewhere=sessions.is_live)
+    yield await aiohttp_client(create_app(store, plugins, syncer, chat, sessions))
     await chat.close()
 
 
@@ -235,3 +237,101 @@ async def test_event_stream_sends_the_answer_so_far(client):
     assert data["text"].startswith("tick")
     await client.post(f"/api/chats/{chat_id}/stop", json={})
     events.close()
+
+
+SESSION = "11111111-1111-4111-8111-111111111111"
+
+
+@pytest.fixture
+def transcript(tmp_path):
+    folder = tmp_path / "proj"
+    folder.mkdir()
+    path = tmp_path / "projects" / "-proj" / f"{SESSION}.jsonl"
+    path.parent.mkdir(parents=True)
+    lines = [
+        {"type": "user", "cwd": str(folder), "message": {"content": "Plan the alpha"}},
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "**Done**"}]}},
+        {"type": "custom-title", "customTitle": "alpha-plan"},
+    ]
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    return folder
+
+
+async def test_sessions_are_listed(client, transcript, monkeypatch):
+    monkeypatch.setenv("FAKE_CLAUDE_AGENTS", "[]")
+    body = await (await client.get("/api/sessions")).json()
+    assert body["error"] is None
+    assert [(s["id"], s["title"], s["live"], s["hosted"]) for s in body["sessions"]] == [
+        (SESSION, "alpha-plan", False, False)
+    ]
+
+
+async def test_continue_hosts_an_ended_session_with_its_history(client, transcript):
+    resp = await client.post(f"/api/sessions/{SESSION}/continue", json={})
+    assert (resp.status, await resp.json()) == (200, {"id": SESSION})
+    resp = await client.post(f"/api/sessions/{SESSION}/continue", json={})
+    body = await (await client.get(f"/api/chats/{SESSION}")).json()
+    assert [(m["role"], m["text"]) for m in body["messages"]] == [
+        ("user", "Plan the alpha"),
+        ("assistant", "**Done**"),
+    ]
+    assert body["messages"][1]["html"] == "<p><strong>Done</strong></p>"
+    assert (body["chat"]["title"], body["chat"]["cwd"]) == ("alpha-plan", str(transcript))
+    await client.post(f"/api/chats/{SESSION}/messages", json={"text": "WHERE"})
+    body = await wait_idle(client, SESSION)
+    assert body["messages"][-1]["text"] == f"resume 1: {transcript}"
+
+
+async def test_continue_is_refused_while_another_process_runs_the_session(
+    client, transcript, monkeypatch
+):
+    monkeypatch.setenv("FAKE_CLAUDE_AGENTS", json.dumps([{"sessionId": SESSION}]))
+    resp = await client.post(f"/api/sessions/{SESSION}/continue", json={})
+    assert resp.status == 409
+    assert "branch it" in await resp.text()
+    body = await (await client.get("/api/sessions")).json()
+    assert body["sessions"][0]["live"] is True
+
+
+async def test_continue_is_refused_when_the_live_list_fails(client, transcript, monkeypatch):
+    monkeypatch.setenv("FAKE_CLAUDE_AGENTS_EXIT", "1")
+    resp = await client.post(f"/api/sessions/{SESSION}/continue", json={})
+    assert resp.status == 503
+
+
+async def test_a_resume_is_refused_when_the_session_opens_elsewhere_later(
+    client, transcript, monkeypatch
+):
+    await client.post(f"/api/sessions/{SESSION}/continue", json={})
+    monkeypatch.setenv("FAKE_CLAUDE_AGENTS", json.dumps([{"sessionId": SESSION}]))
+    resp = await client.post(f"/api/chats/{SESSION}/messages", json={"text": "hi"})
+    assert resp.status == 409
+
+
+async def test_branch_forks_a_live_session_into_a_new_chat(client, transcript, monkeypatch):
+    monkeypatch.setenv("FAKE_CLAUDE_AGENTS", json.dumps([{"sessionId": SESSION}]))
+    resp = await client.post(f"/api/sessions/{SESSION}/branch", json={})
+    assert resp.status == 201
+    chat_id = (await resp.json())["id"]
+    assert chat_id != SESSION
+    body = await (await client.get(f"/api/chats/{chat_id}")).json()
+    assert (body["chat"]["title"], body["chat"]["fork_from"]) == ("Branch: alpha-plan", SESSION)
+    assert len(body["messages"]) == 2
+    await client.post(f"/api/chats/{chat_id}/messages", json={"text": "WHERE"})
+    body = await wait_idle(client, chat_id)
+    assert body["messages"][-1]["text"] == f"fork 1: {transcript}"
+
+
+@pytest.mark.parametrize("session", ["nope", "22222222-2222-4222-8222-222222222222"])
+async def test_unknown_session_is_not_found(client, transcript, session):
+    assert (await client.post(f"/api/sessions/{session}/continue", json={})).status == 404
+    assert (await client.post(f"/api/sessions/{session}/branch", json={})).status == 404
+
+
+async def wait_idle(client, chat_id):
+    for _ in range(200):
+        body = await (await client.get(f"/api/chats/{chat_id}")).json()
+        if not body["chat"]["running"]:
+            return body
+        await asyncio.sleep(0.05)
+    raise AssertionError("chat did not finish")

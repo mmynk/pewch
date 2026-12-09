@@ -99,6 +99,19 @@ A chat can only read: it gets the Read, Grep and Glob tools, no MCP servers, and
 under `~/.aws`, `~/.ssh` and `~/.claude` are denied. A restart of the server
 stops a running answer.
 
+The sidebar also lists the Claude Code sessions on this desktop: the live ones from
+`claude agents --json`, then the most recent transcripts under `~/.claude/projects`.
+
+- **Continue** moves an ended session here. The chat shows the last 200 messages of the
+  transcript and runs Claude in the session's folder with `--resume`.
+- **Branch** copies a session into a new chat (`--resume <id> --fork-session`). The original
+  session does not change, so Branch also works for a session that is open in a terminal.
+
+Only one process may drive a session. The tracker refuses Continue, and refuses to start a
+process for a hosted chat, while `claude agents` lists that session in another process. When
+`claude agents` fails, the tracker refuses too. A hosted session shows in `claude agents` while
+its process runs, so a terminal can see it is in use.
+
 The page inserts each answer as HTML. The server builds that HTML with a tag allowlist: raw
 HTML in an answer shows as text, a link keeps only an `http`, `https` or `mailto` target, and
 an image shows as its alt text. The chat page also sends a Content-Security-Policy that blocks

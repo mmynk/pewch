@@ -12,7 +12,7 @@ import asyncio
 import contextlib
 import json
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -32,14 +32,21 @@ STOP_GRACE_S = 10.0
 EXIT_GRACE_S = 5.0
 
 DraftListener = Callable[[str, str], None]
+LiveCheck = Callable[[str], Awaitable[bool]]
+LIVE_ELSEWHERE = "This session is open in another Claude process. End it there, or branch it."
 
 
 class ChatError(RuntimeError):
     """A request the runner refuses. The message is safe to show in the UI."""
 
 
-def claude_args(session_id: str, resume: bool) -> list[str]:
-    session = ["--resume", session_id] if resume else ["--session-id", session_id]
+def claude_args(session_id: str, resume: bool, fork_from: str | None = None) -> list[str]:
+    if resume:
+        session = ["--resume", session_id]
+    elif fork_from:
+        session = ["--resume", fork_from, "--fork-session", "--session-id", session_id]
+    else:
+        session = ["--session-id", session_id]
     denied = [f"Read({p})" for p in DENIED_PATHS]
     return [
         "-p",
@@ -112,12 +119,14 @@ class ChatRunner:
         cwd: Path,
         timeout: float = 1800.0,
         idle_s: float = 900.0,
+        live_elsewhere: LiveCheck | None = None,
     ):
         self._store = store
         self._command = list(command)
         self._cwd = cwd
         self._timeout = timeout
         self._idle_s = idle_s
+        self._live_elsewhere = live_elsewhere
         self._live: dict[str, _Live] = {}
         self._draft_listeners: list[DraftListener] = []
         self._requests = 0
@@ -126,6 +135,10 @@ class ChatRunner:
     @property
     def cwd(self) -> Path:
         return self._cwd
+
+    def owns(self, chat_id: str) -> bool:
+        """True while this runner has a process for the chat's session."""
+        return chat_id in self._live
 
     def on_draft(self, listener: DraftListener) -> None:
         """Calls listener(chat_id, text) with the answer so far, at most every DRAFT_EVERY_S."""
@@ -156,8 +169,7 @@ class ChatRunner:
                 await live.reader
                 live = None
             if live is None:
-                started = self._store.chat(chat_id) or chat
-                live = await self._start(chat_id, resume=started["session_started"])
+                live = await self._start(self._store.chat(chat_id) or chat)
             assert live.proc.stdin
             live.disarm("idle")
             live.busy, live.stopping, live.draft = True, False, ""
@@ -194,17 +206,29 @@ class ChatRunner:
             if slow:
                 await asyncio.wait(slow, timeout=EXIT_GRACE_S)
 
-    async def _start(self, chat_id: str, resume: bool) -> _Live:
+    async def _start(self, chat: dict[str, Any]) -> _Live:
+        chat_id, resume = chat["id"], chat["session_started"]
+        if resume and self._live_elsewhere:
+            try:
+                elsewhere = await self._live_elsewhere(chat_id)
+            except Exception as err:
+                message = f"cannot check that no other process runs this session: {err}"
+                raise ChatError(message) from None
+            if elsewhere:
+                raise ChatError(LIVE_ELSEWHERE)
         if len(self._live) >= MAX_LIVE:
             idle = [live for live in self._live.values() if not live.busy]
             if not idle:
                 raise ChatError(f"{MAX_LIVE} chats are answering; wait for one to finish")
             self._retire(idle[0])
+        cwd = Path(chat["cwd"]) if chat.get("cwd") else self._cwd
+        if not cwd.is_dir():
+            raise ChatError(f"the session folder {cwd} does not exist")
         try:
             proc = await asyncio.create_subprocess_exec(
                 *self._command,
-                *claude_args(chat_id, resume),
-                cwd=self._cwd,
+                *claude_args(chat_id, resume, chat.get("fork_from")),
+                cwd=cwd,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
