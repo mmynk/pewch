@@ -146,7 +146,8 @@ def main() -> None:
     syncer = Syncer(store, plugins, fetch, client, interval=args.interval)
     claude = shlex.split(args.claude_command)
     sessions = Sessions(args.claude_projects, claude)
-    chat = ChatRunner(store, claude, args.chat_cwd, live_elsewhere=sessions.is_live)
+    run_dir = args.db.parent / "run"
+    chat = ChatRunner(store, claude, args.chat_cwd, run_dir, live_elsewhere=sessions.is_live)
     app = create_app(store, plugins, syncer, chat, sessions)
 
     async def lifecycle(app: web.Application):

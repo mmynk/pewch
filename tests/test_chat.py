@@ -10,7 +10,7 @@ from tracker.chat import ChatError, ChatRunner, claude_args, interrupt_line, too
 
 @pytest.fixture
 async def runner(store, tmp_path):
-    r = ChatRunner(store, FAKE_CLAUDE, tmp_path, timeout=20)
+    r = ChatRunner(store, FAKE_CLAUDE, tmp_path, tmp_path / "run", timeout=20)
     yield r
     await r.close()
 
@@ -76,8 +76,35 @@ async def test_one_process_answers_every_message_in_a_chat(runner, store):
     assert (chat["title"], chat["state"], chat["session_started"]) == ("hello", "idle", True)
 
 
+async def test_claude_reads_a_named_pipe_and_writes_a_file_not_the_tracker(runner, store, tmp_path):
+    store.create_chat("c1")
+    await runner.send("c1", "hello")
+    await finish(runner, "c1")
+    pid = runner._live["c1"].proc.pid
+    folder = tmp_path / "run" / "c1"
+    assert os.readlink(f"/proc/{pid}/fd/0") == str(folder / "in")
+    assert os.readlink(f"/proc/{pid}/fd/1") == str(folder / "out.jsonl")
+    assert os.getpgid(pid) == pid
+    assert oct(folder.stat().st_mode & 0o777) == "0o700"
+
+
+async def test_the_folder_goes_when_the_process_ends(store, tmp_path):
+    runner = ChatRunner(store, FAKE_CLAUDE, tmp_path, tmp_path / "run", idle_s=0.1)
+    store.create_chat("c1")
+    await runner.send("c1", "hello")
+    await finish(runner, "c1")
+    await until(lambda: not runner._live, "the idle exit")
+    assert not (tmp_path / "run" / "c1").exists()
+
+
+async def test_a_chat_id_that_is_not_a_plain_name_is_refused(runner, store):
+    store.create_chat("../c1")
+    with pytest.raises(ChatError, match="safe folder name"):
+        await runner.send("../c1", "hi")
+
+
 async def test_idle_process_ends_and_the_next_message_resumes_the_session(store, tmp_path):
-    runner = ChatRunner(store, FAKE_CLAUDE, tmp_path, idle_s=0.1)
+    runner = ChatRunner(store, FAKE_CLAUDE, tmp_path, tmp_path / "run", idle_s=0.1)
     store.create_chat("c1")
     await runner.send("c1", "hello")
     await finish(runner, "c1")
@@ -188,7 +215,7 @@ async def test_stop_kills_a_process_that_ignores_the_interrupt(runner, store, mo
 
 
 async def test_a_turn_over_the_time_limit_is_ended(store, tmp_path):
-    runner = ChatRunner(store, FAKE_CLAUDE, tmp_path, timeout=0.3)
+    runner = ChatRunner(store, FAKE_CLAUDE, tmp_path, tmp_path / "run", timeout=0.3)
     store.create_chat("c1")
     await runner.send("c1", "DEAF")
     await finish(runner, "c1")
@@ -284,7 +311,7 @@ async def test_unknown_chat_is_refused(runner):
 
 
 async def test_missing_command_is_refused_and_keeps_no_message(store, tmp_path):
-    runner = ChatRunner(store, ["/nonexistent/claude"], tmp_path)
+    runner = ChatRunner(store, ["/nonexistent/claude"], tmp_path, tmp_path / "run")
     store.create_chat("c1")
     with pytest.raises(ChatError, match="cannot start Claude"):
         await runner.send("c1", "hi")
@@ -348,7 +375,9 @@ async def test_a_session_live_in_another_process_is_refused(store, tmp_path):
         asked.append(session_id)
         return True
 
-    runner = ChatRunner(store, FAKE_CLAUDE, tmp_path, live_elsewhere=live_elsewhere)
+    runner = ChatRunner(
+        store, FAKE_CLAUDE, tmp_path, tmp_path / "run", live_elsewhere=live_elsewhere
+    )
     store.create_chat("c1", session_started=True)
     with pytest.raises(ChatError, match="open in another Claude process"):
         await runner.send("c1", "hi")
@@ -364,7 +393,9 @@ async def test_a_failed_live_check_refuses_the_resume(store, tmp_path):
     async def live_elsewhere(session_id):
         raise RuntimeError("claude agents did not answer")
 
-    runner = ChatRunner(store, FAKE_CLAUDE, tmp_path, live_elsewhere=live_elsewhere)
+    runner = ChatRunner(
+        store, FAKE_CLAUDE, tmp_path, tmp_path / "run", live_elsewhere=live_elsewhere
+    )
     store.create_chat("c1", session_started=True)
     with pytest.raises(ChatError, match="cannot check .* did not answer"):
         await runner.send("c1", "hi")
@@ -379,7 +410,7 @@ async def test_stop_kills_claude_inside_a_wrapper_shell(store, tmp_path, monkeyp
         "sh",
         *FAKE_CLAUDE,
     ]
-    runner = ChatRunner(store, wrapper, tmp_path)
+    runner = ChatRunner(store, wrapper, tmp_path, tmp_path / "run")
     store.create_chat("c1")
     await runner.send("c1", "DEAF")
     await until(lambda: runner.draft("c1"), "the first words")

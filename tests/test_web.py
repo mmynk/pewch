@@ -35,7 +35,9 @@ async def client(aiohttp_client, store, docs, tmp_path):
     plugins = {"demo": Plugin(name="demo", label="Demo", docs_root=docs)}
     syncer = Syncer(store, plugins, fetch, ctx=None, interval=3600)
     sessions = Sessions(tmp_path / "projects", FAKE_CLAUDE, cache_s=0)
-    chat = ChatRunner(store, FAKE_CLAUDE, tmp_path, live_elsewhere=sessions.is_live)
+    chat = ChatRunner(
+        store, FAKE_CLAUDE, tmp_path, tmp_path / "run", live_elsewhere=sessions.is_live
+    )
     yield await aiohttp_client(create_app(store, plugins, syncer, chat, sessions))
     await chat.close()
 

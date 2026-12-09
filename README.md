@@ -19,7 +19,9 @@ Warnings and errors, such as a failed chat turn, also go to `tracker.log` next t
 database (`--log-file` sets another path). The file leaves out the request log.
 
 The tracker starts each chat in its own process group and stops the whole group, so a
-wrapper shell cannot leave Claude running.
+wrapper shell cannot leave Claude running. Claude is not tied to the tracker by a pipe: it reads
+a named pipe and writes its events to a file, in a private folder per chat under `run/` next to
+the database. The folder goes when the process ends.
 
 The server listens on a Unix socket, `$XDG_RUNTIME_DIR/tracker/tracker.sock`. Its folder is
 open to your user only, so no other account on the desktop can reach the tracker. That
