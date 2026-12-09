@@ -83,8 +83,6 @@ main { display: flex; flex-direction: column; min-height: 0; position: relative;
 .msg.assistant th, .msg.assistant td { padding: 7px 12px; text-align: left; vertical-align: top; border: 0; border-bottom: 1px solid var(--line); color: inherit; white-space: normal; }
 .msg.assistant tr:last-child td { border-bottom: 0; }
 .msg.assistant th { font-size: 12px; font-weight: 600; color: var(--mute); background: color-mix(in srgb, var(--ink) 4%, transparent); }
-.msg.tool { font: 12.5px var(--mono); color: var(--mute); padding-left: 4px; }
-.msg.tool::before { content: "\25B8  "; }
 .msg.error { color: var(--bad); background: color-mix(in srgb, var(--s-failed) var(--tint), transparent); padding: 8px 12px; border-radius: 8px; }
 .msg.user.queued { white-space: pre-wrap; background: transparent; border: 1.5px dashed color-mix(in srgb, var(--s-waiting) 55%, transparent); }
 .msg.user.queued .note { display: block; width: fit-content; margin: 6px 0 0 auto; font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 999px; color: var(--s-waiting); background: color-mix(in srgb, var(--s-waiting) var(--tint), transparent); }
@@ -105,3 +103,27 @@ main { display: flex; flex-direction: column; min-height: 0; position: relative;
 .bg-task { padding: 3px 0; }
 .bg-task .doing { color: var(--mute); font-size: 12px; margin-left: 4px; }
 .new-below { position: absolute; left: 50%; transform: translateX(-50%); bottom: 120px; border-radius: 999px; padding: 6px 14px; background: var(--accent); color: var(--on-accent); border: 0; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
+.k-shell { --c: var(--k-shell); } .k-file { --c: var(--k-file); } .k-search { --c: var(--k-search); }
+.k-agent { --c: var(--k-agent); } .k-mcp { --c: var(--k-mcp); } .k-web { --c: var(--k-web); } .k-tool { --c: var(--k-tool); }
+.steps { display: flex; flex-direction: column; gap: 2px; padding: 2px 0; }
+.step { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--mute); min-width: 0; }
+.ic { flex: none; width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; color: var(--c); background: color-mix(in srgb, var(--c) var(--tint), transparent); }
+.ic svg { width: 13px; height: 13px; }
+.step .n { flex: none; font-weight: 600; color: var(--c); }
+.step .d { font: 12px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.run > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 5px 8px 5px 4px; border-radius: 10px; font-size: 12.5px; color: var(--mute); min-width: 0; }
+.run > summary::-webkit-details-marker { display: none; }
+.run > summary:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.run .icons { display: flex; flex: none; }
+.run .icons .ic { background: color-mix(in srgb, var(--c) var(--tint), var(--bg)); border: 2px solid var(--bg); }
+.run .icons .ic + .ic { margin-left: -8px; }
+.run .icons .ic svg { width: 12px; height: 12px; }
+.run .cnt { flex: none; font-weight: 650; color: var(--soft); }
+.run .tally { flex: none; }
+.run .last { font: 12px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.run .last::before { content: "· last: "; font-family: var(--ui); }
+.run .chev { margin-left: auto; flex: none; display: grid; transition: transform .15s; }
+.run .chev svg { width: 14px; height: 14px; }
+.run[open] .chev { transform: rotate(90deg); }
+.run[open] > summary .last { visibility: hidden; }
+.run > .steps { padding: 4px 0 6px 6px; margin-left: 10px; border-left: 2px solid var(--line); }

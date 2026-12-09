@@ -249,7 +249,7 @@ async function loadChat() {
   const folds = foldStates(log);
   const top = log.scrollTop;
   sent = body.messages.filter((m) => m.role === "user" && !m.text.startsWith("<")).map((m) => m.text);
-  const items = body.messages.flatMap(messageEl);
+  const items = withRuns(body.messages, messageEl);
   if (running) items.push(h("div", { id: "working", class: "working" }, "Claude is working..."));
   if (body.chat.tasks.length) {
     items.push(h("div", { class: "tasks" },
