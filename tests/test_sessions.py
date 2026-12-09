@@ -4,7 +4,7 @@ import pytest
 from conftest import FAKE_CLAUDE
 
 from tracker import sessions as sessions_mod
-from tracker.sessions import LiveListError, Sessions, history, summarize
+from tracker.sessions import LiveListError, Sessions, history, subtitle, summarize, title
 
 S1 = "11111111-1111-4111-8111-111111111111"
 S2 = "22222222-2222-4222-8222-222222222222"
@@ -85,10 +85,25 @@ async def test_list_puts_live_sessions_first_and_names_them(projects, monkeypatc
     monkeypatch.setenv("FAKE_CLAUDE_AGENTS", json.dumps(agents))
     listed, error = await Sessions(projects, FAKE_CLAUDE).list()
     assert error is None
-    assert [(s.id, s.title, s.live, s.status, s.cwd) for s in listed] == [
-        (S2, "other-1", True, "busy", "/w/other"),
-        (S1, "Alpha beta work", False, "ended", "/w/proj"),
+    assert [(s.id, s.title, s.subtitle, s.live, s.status, s.cwd) for s in listed] == [
+        (S2, "other-1", "", True, "busy", "/w/other"),
+        (S1, "Alpha beta work", "", False, "ended", "/w/proj"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("titles", "live_name", "shown", "below"),
+    [
+        ({"ai-title": "Alpha work", "first-prompt": "hi"}, "demo-2", "demo-2", "Alpha work"),
+        ({"custom-title": "beta", "ai-title": "Alpha work"}, "demo-2", "beta", "Alpha work"),
+        ({"ai-title": "Alpha work", "first-prompt": "hi"}, None, "Alpha work", ""),
+        ({"first-prompt": "hi\nmore"}, None, "hi", ""),
+        ({}, None, "Session 11111111", ""),
+    ],
+)
+def test_title_prefers_the_rename_then_the_process_name(titles, live_name, shown, below):
+    assert title(titles, S1, live_name) == shown
+    assert subtitle(titles, shown) == below
 
 
 async def test_a_live_session_with_no_transcript_is_listed(projects, monkeypatch):

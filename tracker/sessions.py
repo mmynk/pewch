@@ -31,7 +31,7 @@ MAX_HISTORY = 200
 MAX_MESSAGE = 20_000
 LIVE_TIMEOUT_S = 15.0
 TITLE_KEYS = {"custom-title": "customTitle", "agent-name": "agentName", "ai-title": "aiTitle"}
-TITLE_ORDER = ("custom-title", "agent-name", "ai-title", "last-prompt", "first-prompt")
+TITLE_ORDER = ("custom-title", "live-name", "agent-name", "ai-title", "last-prompt", "first-prompt")
 REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>", re.DOTALL)
 MESSAGE_MARKERS = ('"user"', '"assistant"')
 
@@ -41,6 +41,7 @@ class Session:
     id: str
     cwd: str
     title: str
+    subtitle: str
     updated_at: str
     live: bool
     status: str
@@ -50,6 +51,7 @@ class Session:
             "id": self.id,
             "cwd": self.cwd,
             "title": self.title,
+            "subtitle": self.subtitle,
             "updated_at": self.updated_at,
             "live": self.live,
             "status": self.status,
@@ -135,11 +137,23 @@ def history(path: Path, limit: int = MAX_HISTORY) -> list[tuple[str, str]]:
     return list(out)
 
 
-def title(titles: dict[str, str], session_id: str) -> str:
+def _line(text: str) -> str:
+    return text.strip().splitlines()[0][:80] if text.strip() else ""
+
+
+def title(titles: dict[str, str], session_id: str, live_name: str | None = None) -> str:
+    """The /rename name first, then the name of the live process, then Claude's own title."""
+    names = {**titles, "live-name": live_name or ""}
     for key in TITLE_ORDER:
-        if titles.get(key):
-            return titles[key].strip().splitlines()[0][:80]
+        if _line(names.get(key, "")):
+            return _line(names[key])
     return f"Session {session_id[:8]}"
+
+
+def subtitle(titles: dict[str, str], shown: str) -> str:
+    """Claude's own title of the session, when the shown title is another name."""
+    ai_title = _line(titles.get("ai-title", ""))
+    return ai_title if ai_title != shown else ""
 
 
 def _iso(seconds: float) -> str:
@@ -215,12 +229,13 @@ class Sessions:
             if summary is None or not SESSION_ID.match(path.stem):
                 continue
             row = live.get(path.stem)
-            name = row.get("name") if row else None
-            label = str(name) if name else title(summary.titles, path.stem)
+            name = str(row["name"]) if row and row.get("name") else None
+            label = title(summary.titles, path.stem, name)
             found[path.stem] = Session(
                 id=path.stem,
                 cwd=summary.cwd,
                 title=label,
+                subtitle=subtitle(summary.titles, label),
                 updated_at=_iso(mtime),
                 live=row is not None,
                 status=str(row.get("status", "")) if row else "ended",
@@ -231,6 +246,7 @@ class Sessions:
                     id=session_id,
                     cwd=str(row["cwd"]),
                     title=str(row.get("name") or f"Session {session_id[:8]}"),
+                    subtitle="",
                     updated_at=_iso(float(row.get("startedAt", 0)) / 1000),
                     live=True,
                     status=str(row.get("status", "")),

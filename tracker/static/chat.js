@@ -47,6 +47,7 @@ function sessionEl(s) {
       }, "Continue");
   return h("li", { class: s.id === current ? "on" : "" },
     h("div", { class: "title", title: s.title }, s.title),
+    s.subtitle ? h("div", { class: "subtitle", title: s.subtitle }, s.subtitle) : null,
     h("div", { class: "when", title: s.cwd }, `${folderName(s.cwd)} · ${where}`),
     h("div", { class: "row" }, go,
       h("button", { type: "button", title: "Copy into a new chat.", onclick: () => openSession(s.id, "branch") }, "Branch")));
