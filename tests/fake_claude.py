@@ -7,6 +7,8 @@ Each reply names the session mode and the turn number, so a test sees which proc
 "DEAF" streams and ignores the interrupt. "WAIT" starts a second tool after 0.6 seconds, reads one
 more message within 2 seconds, and answers both in the same turn.
 "SLOWER" streams its answer slowly. "DENY" reports one refused Bash call in its result.
+"LATER" answers, then starts a turn by itself 0.5 seconds later, as after a background task.
+"REPORT" gets a subagent report during its turn, then reads one more message.
 After its input closes, the fake waits a little before it exits, as Claude does.
 """
 
@@ -130,6 +132,19 @@ def answer(turn, prompt):
         time.sleep(0.6)
         emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Glob"}]}})
         reply = f"{mode} {turn}: WAIT + " + " + ".join(wait_for_more())
+    if prompt == "REPORT":
+        time.sleep(0.3)
+        report = "Another Claude session sent a message: report"
+        emit(
+            {
+                "type": "user",
+                "isReplay": True,
+                "isSynthetic": True,
+                "origin": {"kind": "peer", "handback": True},
+                "message": {"role": "user", "content": report},
+            }
+        )
+        reply = f"{mode} {turn}: REPORT + " + " + ".join(wait_for_more())
     if prompt == "WHERE":
         reply = f"{mode} {turn}: {os.getcwd()}"
     for word in reply.split(" "):
@@ -156,6 +171,15 @@ def answer(turn, prompt):
                 "permission_denials": [denied] if prompt == "DENY" else [],
             }
         )
+    if prompt == "LATER":
+        threading.Timer(0.5, turn_by_itself).start()
+
+
+def turn_by_itself():
+    delta("later ")
+    time.sleep(0.3)
+    text_block("later: done")
+    emit({"type": "result", "subtype": "success", "is_error": False, "result": "later: done"})
 
 
 threading.Thread(target=read_stdin, daemon=True).start()

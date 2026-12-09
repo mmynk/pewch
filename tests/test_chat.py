@@ -478,3 +478,31 @@ async def test_attach_never_signals_a_pid_that_now_belongs_to_another_program(st
     runner._kill(runner._live["c1"])
     await until(lambda: not runner._live, "the end")
     assert not folder.exists()
+
+
+async def test_a_turn_that_claude_starts_by_itself_shows_as_running(runner, store):
+    states = []
+    store.create_chat("c1")
+    await runner.send("c1", "LATER")
+    await finish(runner, "c1")
+    await until(lambda: runner.running("c1"), "the turn Claude starts")
+    states.append(store.chat("c1")["state"])
+    await finish(runner, "c1")
+    assert states == ["running"]
+    assert roles(store, "c1")[-1] == ("assistant", "later: done")
+    assert store.chat("c1")["state"] == "idle"
+
+
+async def test_a_subagent_report_does_not_take_the_place_of_a_user_message(runner, store):
+    store.create_chat("c1")
+    await runner.send("c1", "REPORT")
+    await until(lambda: runner.running("c1"), "the turn")
+    await runner.send("c1", "hello")
+    await finish(runner, "c1")
+    assert roles(store, "c1") == [
+        ("user", "REPORT"),
+        ("tool", "Read /x/note.txt"),
+        ("user", "Another Claude session sent a message: report"),
+        ("user", "hello"),
+        ("assistant", "new 1: REPORT + hello"),
+    ]

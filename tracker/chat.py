@@ -91,6 +91,15 @@ def user_line(text: str) -> bytes:
     return (json.dumps(message) + "\n").encode()
 
 
+def message_text(event: dict[str, Any]) -> str:
+    """The text of a user event, whose content is a string or a list of blocks."""
+    content = event.get("message", {}).get("content")
+    if isinstance(content, str):
+        return content
+    blocks = content if isinstance(content, list) else []
+    return "\n".join(str(b.get("text", "")) for b in blocks if b.get("type") == "text")
+
+
 def interrupt_line(request_id: str) -> bytes:
     request = {
         "type": "control_request",
@@ -201,8 +210,9 @@ class _Live:
     """Messages sent during a turn that Claude does not have yet, as (id, text). The user can
     still cancel them. They go to Claude when it starts its next tool, or when the turn ends."""
     unread: deque[str | None] = field(default_factory=deque)
-    """One entry per message Claude has not read yet. A message sent during a turn keeps its
-    text here, and goes into the chat when Claude reads it; any other entry is None."""
+    """One entry per message from the user that Claude has not read yet. A message sent during
+    a turn keeps its text here, and goes into the chat when Claude reads it; any other entry is
+    None."""
     timers: dict[str, asyncio.TimerHandle] = field(default_factory=dict)
 
     def arm(self, name: str, delay: float, callback: Callable[[], None]) -> None:
@@ -551,10 +561,12 @@ class ChatRunner:
             live.started = True
             self._store.set_chat_state(chat_id, "running", session_started=True)
         elif kind == "stream_event":
+            self._claude_works(chat_id, live)
             delta = event.get("event", {}).get("delta", {})
             if delta.get("type") == "text_delta":
                 self._set_draft(chat_id, live, live.draft + str(delta.get("text", "")))
         elif kind == "assistant":
+            self._claude_works(chat_id, live)
             message = event.get("message", {})
             synthetic = message.get("model") == SYNTHETIC_MODEL
             for block in message.get("content", []):
@@ -571,13 +583,20 @@ class ChatRunner:
                     self._store.add_chat_message(chat_id, "tool", tool_line(block))
                     self._deliver_held(chat_id, live)
         elif kind == "user" and event.get("isReplay"):
-            if live.unread and (text := live.unread.popleft()) is not None:
+            if event.get("origin") or event.get("isSynthetic"):
+                if text := message_text(event):
+                    self._store.add_chat_message(chat_id, "user", text)
+            elif live.unread and (text := live.unread.popleft()) is not None:
                 self._store.add_chat_message(chat_id, "user", text)
-            if not live.busy:
-                self._begin_turn(live)
-                self._store.set_chat_state(chat_id, "running")
+            self._claude_works(chat_id, live)
         elif kind == "result":
             self._finish_turn(chat_id, live, event)
+
+    def _claude_works(self, chat_id: str, live: _Live) -> None:
+        """Marks a turn that Claude starts by itself, such as after a background task ends."""
+        if not live.busy:
+            self._begin_turn(live)
+            self._store.set_chat_state(chat_id, "running")
 
     def _begin_turn(self, live: _Live) -> None:
         live.busy, live.stopping, live.draft, live.turn_error = True, False, "", ""
