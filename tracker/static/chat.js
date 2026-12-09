@@ -184,8 +184,22 @@ function partEls(m) {
   return out;
 }
 
+// Each fold gets a key from its message id and its place in the message, so a re-render can
+// keep the folds the reader opened or closed.
+function keyFolds(m, els) {
+  let n = 0;
+  for (const el of els) {
+    for (const d of el.matches("details") ? [el] : el.querySelectorAll("details")) d.dataset.key = `${m.id}:${n++}`;
+  }
+  return els;
+}
+
+function foldStates(log) {
+  return new Map([...log.querySelectorAll("details[data-key]")].map((d) => [d.dataset.key, d.open]));
+}
+
 function messageEl(m) {
-  if (m.parts) return partEls(m);
+  if (m.parts) return keyFolds(m, partEls(m));
   if (m.html !== undefined) return [htmlEl("div", { class: `msg ${m.role} md`, title: m.at }, m.html)];
   return [h("div", { class: `msg ${m.role}`, title: m.at }, m.text)];
 }
@@ -210,6 +224,19 @@ function showDraft(text) {
   if (atBottom) log.scrollTop = log.scrollHeight;
 }
 
+// Shows the "New messages" button when messages arrive while the reader is scrolled up.
+function newBelow(more) {
+  const button = document.getElementById("new-below");
+  if (more) button.hidden = false;
+  if (nearBottom(document.getElementById("log"))) button.hidden = true;
+}
+
+document.getElementById("new-below").addEventListener("click", () => {
+  const log = document.getElementById("log");
+  log.scrollTop = log.scrollHeight;
+});
+document.getElementById("log").addEventListener("scroll", () => newBelow(false));
+
 async function loadChat() {
   const log = document.getElementById("log");
   document.getElementById("empty").hidden = Boolean(current);
@@ -219,6 +246,8 @@ async function loadChat() {
   const running = body.chat.running;
   document.getElementById("cwd").textContent = `Claude reads in ${body.chat.cwd}`;
   const atBottom = nearBottom(log);
+  const folds = foldStates(log);
+  const top = log.scrollTop;
   sent = body.messages.filter((m) => m.role === "user" && !m.text.startsWith("<")).map((m) => m.text);
   const items = body.messages.flatMap(messageEl);
   if (running) items.push(h("div", { id: "working", class: "working" }, "Claude is working..."));
@@ -235,8 +264,14 @@ async function loadChat() {
     items.push(h("div", { class: "msg user queued" }, q.text, h("span", { class: "note" }, note)));
   }
   log.replaceChildren(...items);
+  for (const d of log.querySelectorAll("details[data-key]")) {
+    if (folds.has(d.dataset.key)) d.open = folds.get(d.dataset.key);
+  }
   showDraft(body.draft);
-  if (atBottom || body.messages.length !== shownCount) log.scrollTop = log.scrollHeight;
+  const opened = shownCount === -1;
+  if (opened || atBottom) log.scrollTop = log.scrollHeight;
+  else log.scrollTop = top;
+  newBelow(!opened && !atBottom && body.messages.length > shownCount);
   shownCount = body.messages.length;
   const stop = document.getElementById("stop");
   stop.hidden = !running;
