@@ -90,8 +90,17 @@ document.getElementById("file").addEventListener("change", (e) => {
   attachOrShow([...e.target.files]);
   e.target.value = "";
 });
+// Some browsers list a pasted image only in the items. A paste that also holds text is text:
+// an office app puts a picture of the copied cells next to their text.
+function pastedFiles(data) {
+  if (data.getData("text/plain")) return [];
+  const files = [...data.files];
+  if (files.length) return files;
+  return [...data.items].filter((i) => i.kind === "file").map((i) => i.getAsFile()).filter(Boolean);
+}
+
 document.getElementById("text").addEventListener("paste", (e) => {
-  const files = [...e.clipboardData.files];
+  const files = pastedFiles(e.clipboardData);
   if (!files.length) return;
   e.preventDefault();
   attachOrShow(files);
