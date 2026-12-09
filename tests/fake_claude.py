@@ -6,7 +6,7 @@ Each reply names the session mode and the turn number, so a test sees which proc
 "CRASH" exits 2 with no result. "SLOW" streams until an interrupt arrives.
 "DEAF" streams and ignores the interrupt. "WAIT" starts a second tool after 0.6 seconds, reads one
 more message within 2 seconds, and answers both in the same turn.
-"SLOWER" streams its answer slowly.
+"SLOWER" streams its answer slowly. "DENY" reports one refused Bash call in its result.
 After its input closes, the fake waits a little before it exits, as Claude does.
 """
 
@@ -146,7 +146,16 @@ def answer(turn, prompt):
             }
         )
     else:
-        emit({"type": "result", "subtype": "success", "is_error": False, "result": reply})
+        denied = {"tool_name": "Bash", "tool_input": {"command": "git push", "description": "Push"}}
+        emit(
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "result": reply,
+                "permission_denials": [denied] if prompt == "DENY" else [],
+            }
+        )
 
 
 threading.Thread(target=read_stdin, daemon=True).start()

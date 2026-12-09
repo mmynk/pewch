@@ -116,10 +116,10 @@ it to Claude, Up in an empty box takes it back for editing, and Esc or "Cancel q
 back every waiting message. With no message waiting, Esc and Stop stop Claude. Stop interrupts the answer and keeps the process. A process with no message for 15 minutes ends, and the next message resumes the
 session (`--resume`). At most 4 processes run at a time.
 
-A chat can only read: it gets the Read, Grep and Glob tools, no MCP servers, and the
-`dontAsk` mode, so Claude refuses any other action instead of waiting for an approval. Reads
-under `~/.aws`, `~/.ssh` and `~/.claude` are denied. A restart of the server
-stops a running answer.
+A chat runs Claude with your normal settings, tools and MCP servers, in auto mode
+(`--permission-mode auto --permission-prompts none`). Nobody sees a permission prompt, so an
+action that needs your approval is refused, and the chat shows it as "Blocked: <tool> <command>".
+A restart of the server stops a running answer.
 
 The sidebar also lists the Claude Code sessions on this desktop: the live ones from
 `claude agents --json`, then the most recent transcripts under `~/.claude/projects`.

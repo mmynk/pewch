@@ -1,8 +1,8 @@
 """Chats with Claude Code. Each chat is one Claude session, run by one long-lived process.
 
 The process reads user messages as stream-json lines on stdin and writes events on stdout.
-A process can only read files: it gets the Read, Grep and Glob tools, no MCP servers, and
-`dontAsk`, so any other action is refused instead of waiting for an approval nobody sees.
+A process gets the same tools and settings as a terminal session, in auto mode with no
+permission prompts: an action that needs an approval is refused, because nobody sees a prompt.
 Only one process may drive a session, so the runner never starts a second one for a chat.
 """
 
@@ -24,8 +24,6 @@ from .store import Store
 
 log = logging.getLogger(__name__)
 
-READ_TOOLS = "Read,Grep,Glob"
-DENIED_PATHS = ("~/.aws/**", "~/.ssh/**", "~/.claude/**", "**/.env")
 MAX_TEXT = 20_000
 MAX_LIVE = 4
 STDERR_TAIL = 2_000
@@ -57,7 +55,6 @@ def claude_args(session_id: str, resume: bool, fork_from: str | None = None) -> 
         session = ["--resume", fork_from, "--fork-session", "--session-id", session_id]
     else:
         session = ["--session-id", session_id]
-    denied = [f"Read({p})" for p in DENIED_PATHS]
     return [
         "-p",
         "--input-format",
@@ -67,13 +64,10 @@ def claude_args(session_id: str, resume: bool, fork_from: str | None = None) -> 
         "--verbose",
         "--include-partial-messages",
         "--replay-user-messages",
-        "--tools",
-        READ_TOOLS,
-        "--strict-mcp-config",
         "--permission-mode",
-        "dontAsk",
-        "--disallowedTools",
-        ",".join(denied),
+        "auto",
+        "--permission-prompts",
+        "none",
         *session,
     ]
 
@@ -101,6 +95,13 @@ def tool_line(block: dict[str, Any]) -> str:
     detail = next((str(args[k]) for k in TOOL_DETAIL_KEYS if args.get(k)), "")
     detail = detail.strip().splitlines()[0] if detail.strip() else ""
     return f"{name} {detail}".strip()[:300]
+
+
+def blocked_line(denial: dict[str, Any]) -> str:
+    """Names a refused tool call by its command when it has one, so the user sees what ran."""
+    args = denial.get("tool_input") or {}
+    shown = {"command": args["command"]} if args.get("command") else args
+    return "Blocked: " + tool_line({"name": denial.get("tool_name"), "input": shown})
 
 
 @dataclass
@@ -389,6 +390,8 @@ class ChatRunner:
             if text != live.turn_error:
                 log.warning("chat %s: turn failed: %s", chat_id, text[:500])
                 self._store.add_chat_message(chat_id, "error", text[:2000])
+        for denial in result.get("permission_denials") or []:
+            self._store.add_chat_message(chat_id, "error", blocked_line(denial))
         if stopped:
             for text in live.unread:
                 if text is not None:

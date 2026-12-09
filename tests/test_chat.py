@@ -31,17 +31,14 @@ def roles(store, chat_id):
     return [(m["role"], m["text"]) for m in store.chat_messages(chat_id)]
 
 
-def test_args_stream_both_ways_and_allow_only_read_tools():
+def test_args_stream_both_ways_in_auto_mode_without_prompts():
     args = claude_args("abc", resume=False)
     assert args[args.index("--input-format") + 1] == "stream-json"
     assert args[args.index("--output-format") + 1] == "stream-json"
     assert "--replay-user-messages" in args
     assert "--include-partial-messages" in args
-    assert args[args.index("--tools") + 1] == "Read,Grep,Glob"
-    assert args[args.index("--permission-mode") + 1] == "dontAsk"
-    assert "--strict-mcp-config" in args
-    assert "--mcp-config" not in args
-    assert "Read(~/.aws/**)" in args[args.index("--disallowedTools") + 1]
+    assert args[args.index("--permission-mode") + 1] == "auto"
+    assert args[args.index("--permission-prompts") + 1] == "none"
     assert args[-2:] == ["--session-id", "abc"]
     assert claude_args("abc", resume=True)[-2:] == ["--resume", "abc"]
 
@@ -205,6 +202,21 @@ async def test_error_result_is_shown(runner, store):
     await finish(runner, "c1")
     assert roles(store, "c1")[-1] == ("error", "model error")
     assert store.chat("c1")["state"] == "idle"
+
+
+async def test_a_blocked_tool_call_shows_its_command(runner, store):
+    store.create_chat("c1")
+    await runner.send("c1", "DENY")
+    await finish(runner, "c1")
+    assert roles(store, "c1")[-2:] == [
+        ("assistant", "new 1: DENY"),
+        ("error", "Blocked: Bash git push"),
+    ]
+
+
+def test_a_blocked_call_without_a_command_uses_its_input():
+    denial = {"tool_name": "Write", "tool_input": {"file_path": "/x/a.txt", "content": "y"}}
+    assert chat_mod.blocked_line(denial) == "Blocked: Write /x/a.txt"
 
 
 async def test_a_claude_code_notice_shows_once_as_an_error(runner, store):
