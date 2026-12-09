@@ -285,6 +285,7 @@ async function loadChat() {
 async function open(id) {
   current = id;
   shownCount = -1;
+  forgetOtherChats();
   history.replaceState(null, "", `#${id}`);
   await Promise.all([loadList(), loadChat()]);
   document.getElementById("text").focus();
@@ -307,11 +308,13 @@ document.getElementById("composer").addEventListener("submit", async (e) => {
   e.preventDefault();
   const box = document.getElementById("text");
   const text = box.value.trim();
-  if (!text) return;
+  if (!text && !hasAttached()) return;
   try {
     if (!current) current = (await api("/api/chats", {})).id;
-    await api(`/api/chats/${current}/messages`, { text });
+    const files = await attachedPaths();
+    await api(`/api/chats/${current}/messages`, { text, files });
     box.value = "";
+    clearAttached();
     recall = { index: -1, draft: "" };
     showError("");
     await open(current);

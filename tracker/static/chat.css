@@ -127,3 +127,15 @@ main { display: flex; flex-direction: column; min-height: 0; position: relative;
 .run[open] .chev { transform: rotate(90deg); }
 .run[open] > summary .last { visibility: hidden; }
 .run > .steps { padding: 4px 0 6px 6px; margin-left: 10px; border-left: 2px solid var(--line); }
+.icon-button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0 !important; border: 0; background: none; color: var(--mute); }
+.icon-button:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.icon-button svg { width: 17px; height: 17px; }
+.attached { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.attached .file { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; font-size: 12.5px; padding: 3px 4px 3px 10px; border-radius: 8px; background: var(--code-bg); border: 1px solid var(--line); }
+.attached .file.busy { opacity: .6; }
+.attached .file.failed { color: var(--s-failed); border-color: color-mix(in srgb, var(--s-failed) 40%, transparent); }
+.attached .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attached .size { color: var(--mute); flex: none; }
+.attached .drop { border: 0; background: none; padding: 0 4px; color: var(--mute); font-size: 15px; line-height: 1; }
+.attached .drop:hover { color: var(--ink); }
+.composer .box.drop-here { border-color: var(--accent); border-style: dashed; }

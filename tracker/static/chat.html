@@ -36,8 +36,11 @@
     <button id="new-below" class="new-below" type="button" hidden>New messages ↓</button>
     <form id="composer" class="composer">
       <div class="box">
+        <div id="attached" class="attached" hidden></div>
         <textarea id="text" rows="2" placeholder="Message Claude"></textarea>
         <div class="actions">
+          <button id="attach" class="icon-button" type="button" title="Attach files" aria-label="Attach files"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
+          <input id="file" type="file" multiple hidden>
           <span id="state" class="mute"></span>
           <button id="stop" type="button" hidden>Stop</button>
           <button id="send" class="primary" type="submit">Send</button>
@@ -49,5 +52,6 @@
 <script src="/static/dom.js"></script>
 <script src="/static/steps.js"></script>
 <script src="/static/chat.js"></script>
+<script src="/static/attach.js"></script>
 </body>
 </html>
