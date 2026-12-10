@@ -53,7 +53,6 @@ which every local account can reach; use it only on a desktop that no one else u
 | `--port` | off | Also listen on this port on 127.0.0.1. Every local account can reach it. |
 | `--db` | `~/.local/share/tracker/tracker.db` | SQLite file. Keep it out of the repo. |
 | `--interval` | `300` | Seconds between syncs. "Refresh now" starts one at once. |
-| `--mcp-command` | `docs-mcp` | Command that starts the MCP server. |
 | `--chat-cwd` | `~` | Folder where chat sessions run. |
 | `--claude-command` | `claude` | Command that starts Claude Code. |
 | `--reload` | off | Restart the server when a file in `tracker/` changes. Open pages reload by themselves. A file with a syntax error does not restart it, so the running server stays up. |
@@ -69,9 +68,11 @@ flowchart LR
   DB -- version event --> UI[Web page]
 ```
 
-- The sync loop starts the MCP server once, with `--include-tools` set to the read tools only.
-  The client also refuses any other tool name, so the tracker cannot publish, approve or
-  comment. The MCP server handles its own sign-in. The tracker reads no credential file.
+- An extension names its MCP servers and the read-only tools of each. The sync loop starts
+  a server on the first call. An extension can start its server with `--include-tools`
+  set to its read tools. The client also refuses any other tool name, so the tracker cannot
+  publish, approve or comment. The MCP server handles its own sign-in. The tracker reads no
+  credential file.
 - Each change to the store bumps a version number. The page holds an event stream open and
   reloads the table when the version changes.
 - A review that is merged or discarded is not read again.
@@ -183,7 +184,7 @@ PLUGIN = Plugin(name="ops", label="Ops")
 Set `docs_root` to a folder to list the project's docs on the Docs page.
 
 To let the project find rows by itself, subclass `Plugin` and override `collect`. It gets a
-context with `call_tool` for the read-only MCP tools, and returns rows in the import
+context with `call_tool` for the read-only tools that the extensions list, and returns rows in the import
 format.
 
 ## Check a change

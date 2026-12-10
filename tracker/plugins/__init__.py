@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from ..markup import TextLink
+from ..mcp import McpServer
 from ..model import IdLink
 
 if TYPE_CHECKING:
@@ -54,6 +55,8 @@ class Extension:
     """Task link kinds whose value can be an id."""
     review_sources: tuple[Callable[[Context], ReviewSource], ...] = ()
     """Each one builds a review source from the tool context."""
+    mcp_servers: tuple[McpServer, ...] = ()
+    """The servers behind the tool context, with the read-only tools of each."""
 
 
 @dataclass
@@ -66,6 +69,9 @@ class Registry:
 
     def id_links(self) -> list[IdLink]:
         return [kind for ext in self.extensions.values() for kind in ext.id_links]
+
+    def mcp_servers(self) -> list[McpServer]:
+        return [server for ext in self.extensions.values() for server in ext.mcp_servers]
 
     def review_sources(self, ctx: Context) -> list[ReviewSource]:
         return [build(ctx) for ext in self.extensions.values() for build in ext.review_sources]

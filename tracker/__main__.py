@@ -18,9 +18,8 @@ from pathlib import Path
 from aiohttp import web
 
 from .chat import ChatRunner
-from .codereview import TOOL as REVIEW_TOOL
 from .markup import set_text_links
-from .mcp import McpClient
+from .mcp import Tools
 from .model import set_id_links, set_review_ids
 from .plugins import load
 from .reload import supervise
@@ -32,7 +31,6 @@ from .uploads import Uploads
 from .web import create_app
 
 HOST = "127.0.0.1"
-READ_TOOLS = (REVIEW_TOOL, "GetTicket", "ListTickets")
 
 
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -101,11 +99,6 @@ def main() -> None:
     parser.add_argument("--db", type=Path, default=default_db())
     parser.add_argument("--interval", type=float, default=300.0, help="seconds between syncs")
     parser.add_argument(
-        "--mcp-command",
-        default="docs-mcp",
-        help="command that starts the MCP server, split like a shell line",
-    )
-    parser.add_argument(
         "--chat-cwd",
         type=Path,
         default=default_chat_cwd(),
@@ -152,7 +145,7 @@ def main() -> None:
     plugins = registry.projects
     set_text_links(registry.text_links())
     set_id_links(registry.id_links())
-    client = McpClient(shlex.split(args.mcp_command), READ_TOOLS)
+    client = Tools(registry.mcp_servers())
     reviews = Reviews(registry.review_sources(client))
     set_review_ids([(source.pattern, source.example) for source in reviews.sources])
     syncer = Syncer(store, plugins, reviews, client, interval=args.interval)

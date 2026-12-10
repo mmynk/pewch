@@ -8,6 +8,7 @@ import itertools
 import json
 import logging
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -20,14 +21,22 @@ class McpError(RuntimeError):
     """A failed tool call. The message is safe to show in the UI."""
 
 
+@dataclass(frozen=True)
+class McpServer:
+    command: tuple[str, ...]
+    """Starts the server. When the server can limit its own tools, the command does it."""
+    tools: tuple[str, ...]
+    """The only tools the tracker calls. Keep each one read-only."""
+
+
 class McpClient:
     """Starts the server on the first call and restarts it after it exits.
 
-    The server sees only the tools in `tools`, so a tool outside that list cannot run.
+    It refuses a tool outside `tools` before the call reaches the server.
     """
 
     def __init__(self, command: Sequence[str], tools: Sequence[str], timeout: float = 60.0):
-        self._argv = [*command, "--include-tools", ",".join(tools)]
+        self._argv = list(command)
         self._tools = frozenset(tools)
         self._timeout = timeout
         self._proc: asyncio.subprocess.Process | None = None
@@ -152,6 +161,29 @@ class McpClient:
         for future in self._pending.values():
             if not future.done():
                 future.set_exception(error)
+
+
+class Tools:
+    """Sends each tool call to the one server that lists the tool."""
+
+    def __init__(self, servers: Sequence[McpServer]):
+        self._clients: dict[str, McpClient] = {}
+        for server in servers:
+            client = McpClient(server.command, server.tools)
+            for tool in server.tools:
+                if tool in self._clients:
+                    raise ValueError(f"two MCP servers list the tool {tool}")
+                self._clients[tool] = client
+
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+        client = self._clients.get(name)
+        if client is None:
+            raise McpError(f"tool {name} is not in the allowed list")
+        return await client.call_tool(name, arguments)
+
+    async def close(self) -> None:
+        for client in {id(c): c for c in self._clients.values()}.values():
+            await client.close()
 
 
 def _error_text(reply: dict[str, Any]) -> str:
