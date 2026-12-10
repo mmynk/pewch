@@ -63,13 +63,13 @@ function runEl(run) {
   }
   const kinds = [...new Map([...counts.keys()].map((n) => [toolKind(n)[0], toolKind(n)])).values()].slice(0, 3);
   const tally = [...counts].map(([n, c]) => `${n.startsWith("mcp__") ? n.split("__")[2] || n : n} ${c}`).join(" · ");
-  const last = splitTool(run[run.length - 1].text)[1];
+  const [lastName, lastDetail] = splitTool(run[run.length - 1].text);
   const fold = h("details", { class: "run", "data-key": `run:${run[0].id}` },
     h("summary", {},
       h("span", { class: "icons" }, kinds.map(([k, ic]) => icon(ic, `ic k-${k}`))),
       h("span", { class: "cnt" }, `${run.length} steps`),
       h("span", { class: "tally" }, tally),
-      last ? h("span", { class: "last" }, last) : null,
+      h("span", { class: "last" }, h("b", {}, toolLabel(lastName)), lastDetail ? ` ${lastDetail}` : ""),
       icon("chev", "chev")),
     rows);
   return fold;

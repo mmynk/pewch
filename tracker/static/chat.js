@@ -277,7 +277,10 @@ const loadChat = oneAtATime(async () => {
   const top = log.scrollTop;
   sent = body.messages.filter((m) => m.role === "user" && !m.text.startsWith("<")).map((m) => m.text);
   const items = withRuns(body.messages, messageEl);
-  if (running) items.push(h("div", { id: "working", class: "working" }, "Claude is working..."));
+  if (running) {
+    items.push(h("div", { id: "working", class: "working" },
+      h("span", { class: "dots" }, h("span"), h("span"), h("span")), "Claude is working"));
+  }
   if (body.chat.tasks.length) {
     items.push(h("div", { class: "tasks" },
       h("div", { class: "tasks-title" }, "Running in the background"),
