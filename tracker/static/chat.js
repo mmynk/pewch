@@ -290,8 +290,11 @@ const loadChat = oneAtATime(async () => {
   }
   held = body.chat.queued.filter((q) => q.cancellable);
   for (const q of body.chat.queued) {
-    items.push(h("div", { class: "msg user queued" }, q.text,
-      h("span", { class: "note" }, q.cancellable ? "Waiting" : "Sent")));
+    const els = partEls({ parts: q.parts });
+    const bubble = els.find((el) => el.matches(".msg.user")) || h("div", { class: "msg user" }, q.text);
+    bubble.classList.add("queued");
+    bubble.append(h("span", { class: "note" }, q.cancellable ? "Waiting" : "Sent"));
+    items.push(bubble);
   }
   log.replaceChildren(...items);
   for (const d of log.querySelectorAll("details[data-key]")) {

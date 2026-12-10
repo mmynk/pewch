@@ -307,7 +307,7 @@ def _chat_view(request: web.Request, chat: dict[str, Any]) -> dict[str, Any]:
         **chat,
         "cwd": chat["cwd"] or str(runner.cwd),
         "running": runner.running(chat["id"]),
-        "queued": runner.queued(chat["id"]),
+        "queued": [{**q, "parts": user_parts(q["text"])} for q in runner.queued(chat["id"])],
         "tasks": runner.tasks(chat["id"]),
     }
 

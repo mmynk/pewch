@@ -349,7 +349,14 @@ async def test_a_waiting_message_can_be_taken_back(client):
     await client.post(f"/api/chats/{chat_id}/messages", json={"text": "SLOW"})
     await client.post(f"/api/chats/{chat_id}/messages", json={"text": "later"})
     body = await (await client.get(f"/api/chats/{chat_id}")).json()
-    assert body["chat"]["queued"] == [{"id": "q1", "text": "later", "cancellable": True}]
+    assert body["chat"]["queued"] == [
+        {
+            "id": "q1",
+            "text": "later",
+            "cancellable": True,
+            "parts": [{"kind": "text", "html": "<p>later</p>"}],
+        }
+    ]
     resp = await client.post(f"/api/chats/{chat_id}/queue/cancel", json={"id": "q1"})
     assert await resp.json() == {"texts": ["later"]}
     resp = await client.post(f"/api/chats/{chat_id}/queue/cancel", json={"id": "q1"})

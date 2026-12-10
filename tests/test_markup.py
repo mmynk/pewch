@@ -49,6 +49,14 @@ def test_links_keep_only_safe_targets():
     )
 
 
+def test_a_url_with_a_scheme_becomes_a_link_and_a_bare_name_does_not():
+    assert safe_html("see https://x.dev/p?q=1, and www.x.dev too; notes.py stays") == (
+        '<p>see <a href="https://x.dev/p?q=1" target="_blank" rel="noopener noreferrer">'
+        "https://x.dev/p?q=1</a>, and www.x.dev too; notes.py stays</p>"
+    )
+    assert safe_html("`https://x.dev/p`") == "<p><code>https://x.dev/p</code></p>"
+
+
 def test_images_become_their_alt_text():
     assert safe_html("![chart <b>](https://e.example/x.png)") == (
         "<p><span>chart &lt;b&gt;</span></p>"

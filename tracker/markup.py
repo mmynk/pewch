@@ -114,9 +114,11 @@ def _text_links_rule(state: StateCore) -> None:
 
 def _converter() -> MarkdownIt:
     md = MarkdownIt(
-        "commonmark", {"html": False, "breaks": True, "linkify": False, "xhtmlOut": False}
+        "commonmark", {"html": False, "breaks": True, "linkify": True, "xhtmlOut": False}
     )
-    md.enable(["table", "strikethrough"])
+    md.enable(["table", "strikethrough", "linkify"])
+    # Only text with a scheme is a link, so a file name such as notes.py stays text.
+    md.linkify.set({"fuzzy_link": False, "fuzzy_email": False})
     md.validateLink = _safe_href
     md.add_render_rule("link_open", _link_open)
     md.add_render_rule("image", _image)
