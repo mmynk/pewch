@@ -3,7 +3,7 @@ import pytest
 from tracker.model import InvalidTask, Task, parse_task
 
 
-def test_full_row_parses_to_the_expected_task():
+def test_full_row_parses_to_the_expected_task(ticket_links):
     task = parse_task(
         "demo",
         {
@@ -57,6 +57,7 @@ def test_defaults_fill_missing_optional_fields():
         ({"id": "a", "name": "A", "links": {"explainer": "../secret"}}, "links.explainer"),
         ({"id": "a", "name": "A", "links": {"explainer": "/etc/passwd"}}, "links.explainer"),
         ({"id": "a", "name": "A", "links": {"wiki": "https://w"}}, "unknown kind"),
+        ({"id": "a", "name": "A", "links": {"ticket": "T-1"}}, "unknown kind"),
         ({"id": "a", "name": 5}, "name: must be a string"),
     ],
 )

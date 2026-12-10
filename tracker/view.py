@@ -5,10 +5,8 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import quote
 
-from .model import REVIEW_URL, Task
+from .model import REVIEW_URL, Task, link_url
 from .store import StoredReview, StoredTask
-
-TICKET_URL = "https://tickets.example.dev/{id}"
 
 
 def drift(task: Task, reviews: dict[str, StoredReview]) -> str:
@@ -65,8 +63,8 @@ def _links(task: Task) -> dict[str, str]:
     for kind, value in task.links.items():
         if value.startswith("https://"):
             links[kind] = value
-        elif kind == "ticket":
-            links[kind] = TICKET_URL.format(id=value)
+        elif url := link_url(kind, value):
+            links[kind] = url
         elif kind == "explainer":
             links[kind] = f"/docs/{task.project}/{quote(value)}"
     return links

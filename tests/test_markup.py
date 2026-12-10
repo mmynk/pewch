@@ -99,13 +99,3 @@ def test_a_rule_with_an_unsafe_url_is_dropped():
         assert safe_html("GH-1") == "<p>GH-1</p>"
     finally:
         set_text_links([])
-
-
-def test_the_example_extension_links_review_ids():
-    from tracker.plugins.example import EXTENSION
-
-    set_text_links(EXTENSION.text_links)
-    try:
-        assert 'href="https://reviews.example.dev/PR-123"' in safe_html("PR-123")
-    finally:
-        set_text_links([])

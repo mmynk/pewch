@@ -22,6 +22,7 @@ from .codereview import TOOL as REVIEW_TOOL
 from .codereview import fetch_review_state
 from .markup import set_text_links
 from .mcp import McpClient
+from .model import set_id_links
 from .plugins import load
 from .reload import supervise
 from .sessions import Sessions
@@ -150,6 +151,7 @@ def main() -> None:
     registry = load(args.plugins)
     plugins = registry.projects
     set_text_links(registry.text_links())
+    set_id_links(registry.id_links())
     client = McpClient(shlex.split(args.mcp_command), READ_TOOLS)
 
     async def fetch(review_id: str):

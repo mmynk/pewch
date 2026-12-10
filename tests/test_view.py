@@ -38,7 +38,7 @@ def test_drift_is_empty_until_every_review_is_synced():
     assert drift(task, reviews(review_state("PR-1"))) == ""
 
 
-def test_row_links_and_review_view(store):
+def test_row_links_and_review_view(store, ticket_links):
     task = parse_task(
         "demo",
         {

@@ -17,7 +17,7 @@ from .chat import LIVE_ELSEWHERE, ChatError, ChatRunner
 from .docs import MARKDOWN, Doc, DocIndex, is_public, render_markdown
 from .markup import safe_html
 from .message_parts import user_parts
-from .model import LINK_KINDS, PRIORITIES, STATUSES, InvalidTask, parse_task
+from .model import LINK_KINDS, PRIORITIES, STATUSES, InvalidTask, link_kinds, parse_task
 from .plugins import Plugin
 from .sessions import LiveListError, Sessions, history, title
 from .store import Store
@@ -183,11 +183,17 @@ async def get_format(request: web.Request) -> web.Response:
                 "decision": "the exact question Alex must answer. Empty when none.",
                 "blocked_by": "list of task ids, review ids or free text.",
                 "parent": "id of the parent task in the same project.",
-                "links": f"object with keys {', '.join(LINK_KINDS)}. explainer: a path inside the "
-                "project docs folder or an https URL. ticket: a task id or URL. slack: https URL.",
+                "links": f"object with keys {', '.join(link_kinds())}. explainer: a path inside"
+                " the project docs folder or an https URL. Any other kind: an https URL"
+                f"{_id_kinds_note()}.",
             },
         }
     )
+
+
+def _id_kinds_note() -> str:
+    kinds = [k for k in link_kinds() if k not in LINK_KINDS]
+    return f", or for {', '.join(kinds)} an id" if kinds else ""
 
 
 async def get_events(request: web.Request) -> web.StreamResponse:

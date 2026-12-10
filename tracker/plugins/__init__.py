@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from ..markup import TextLink
+from ..model import IdLink
 
 NAME = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
 
@@ -46,6 +47,8 @@ class Extension:
     name: str
     text_links: tuple[TextLink, ...] = ()
     """Ids in chat text that become links."""
+    id_links: tuple[IdLink, ...] = ()
+    """Task link kinds whose value can be an id."""
 
 
 @dataclass
@@ -55,6 +58,9 @@ class Registry:
 
     def text_links(self) -> list[TextLink]:
         return [rule for ext in self.extensions.values() for rule in ext.text_links]
+
+    def id_links(self) -> list[IdLink]:
+        return [kind for ext in self.extensions.values() for kind in ext.id_links]
 
     def add(self, origin: str, item: Plugin | Extension) -> None:
         if not NAME.match(item.name):

@@ -3,17 +3,18 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
 STATUSES = ("todo", "in_progress", "in_review", "blocked", "deploying", "done")
 PRIORITIES = ("high", "normal", "low")
-LINK_KINDS = ("explainer", "ticket", "slack")
+LINK_KINDS = ("explainer", "slack")
+"""The link kinds of the core. An extension adds kinds whose value can be an id."""
 
 REVIEW_ID = re.compile(r"^PR-\d{1,12}$")
 REVIEW_URL = "https://reviews.example.dev/{review_id}"
 TASK_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,99}$")
-TICKET_ID = re.compile(r"^[A-Za-z0-9-]{4,40}$")
 HTTPS_URL = re.compile(r"^https://[^\s]+$")
 
 _FIELDS = {
@@ -130,24 +131,54 @@ def _text_list(raw: dict[str, Any], key: str) -> list[str]:
     return [v.strip() for v in value if v.strip()]
 
 
+@dataclass(frozen=True)
+class IdLink:
+    """A link kind whose value can be an id as well as an https URL. `url` holds `{id}`."""
+
+    kind: str
+    pattern: re.Pattern[str]
+    url: str
+    example: str
+
+
+_id_links: dict[str, IdLink] = {}
+
+
+def set_id_links(kinds: Sequence[IdLink]) -> None:
+    _id_links.clear()
+    _id_links.update({k.kind: k for k in kinds if k.kind not in LINK_KINDS})
+
+
+def link_kinds() -> tuple[str, ...]:
+    return (*LINK_KINDS, *_id_links)
+
+
+def link_url(kind: str, value: str) -> str | None:
+    """The URL for an id link, or None when the kind takes no id."""
+    id_link = _id_links.get(kind)
+    return id_link.url.format(id=value) if id_link else None
+
+
 def _links(value: Any) -> dict[str, str]:
     if value is None:
         return {}
     if not isinstance(value, dict):
         raise InvalidTask("links: must be an object")
-    unknown = sorted(set(value) - set(LINK_KINDS))
+    kinds = link_kinds()
+    unknown = sorted(set(value) - set(kinds))
     if unknown:
         raise InvalidTask(f"links: unknown kind(s): {', '.join(unknown)}")
     links = {}
-    for kind in LINK_KINDS:
+    for kind in kinds:
         link = value.get(kind)
         if not link:
             continue
         if not isinstance(link, str) or len(link) > 500:
             raise InvalidTask(f"links.{kind}: must be a string of at most 500 characters")
         link = link.strip()
-        if kind == "ticket" and not HTTPS_URL.match(link) and not TICKET_ID.match(link):
-            raise InvalidTask("links.ticket: must be a ticket id like T-100 or an https URL")
+        id_link = _id_links.get(kind)
+        if id_link and not HTTPS_URL.match(link) and not id_link.pattern.fullmatch(link):
+            raise InvalidTask(f"links.{kind}: must be an id like {id_link.example} or an https URL")
         if kind == "slack" and not HTTPS_URL.match(link):
             raise InvalidTask("links.slack: must be an https URL")
         if kind == "explainer" and not HTTPS_URL.match(link) and not _is_relative_path(link):
