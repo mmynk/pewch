@@ -9,6 +9,7 @@ from __future__ import annotations
 import functools
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -17,9 +18,6 @@ from markdown_it.common.utils import escapeHtml
 from markdown_it.rules_core import StateCore
 from markdown_it.token import Token
 
-from .model import REVIEW_URL
-
-REVIEW_IN_TEXT = re.compile(r"\bCR-\d{1,12}\b")
 LINK_SCHEMES = frozenset({"http", "https", "mailto"})
 
 
@@ -43,38 +41,72 @@ def _image(renderer: Any, tokens: Sequence[Token], idx: int, options: Any, env: 
     return f"<span>{escapeHtml(alt)}</span>"
 
 
-def _review_link(review_id: str, inner: Token) -> list[Token]:
-    return [
-        Token("link_open", "a", 1, attrs={"href": REVIEW_URL.format(review_id=review_id)}),
-        inner,
-        Token("link_close", "a", -1),
-    ]
+@dataclass(frozen=True)
+class TextLink:
+    """Links each match of `pattern` in prose, and in a code span that holds only a match.
+    `url` holds `{match}` for the matched text."""
+
+    pattern: re.Pattern[str]
+    url: str
 
 
-def _split_reviews(text: str) -> list[Token]:
+_text_links: tuple[TextLink, ...] = ()
+
+
+def set_text_links(rules: Sequence[TextLink]) -> None:
+    global _text_links
+    _text_links = tuple(r for r in rules if _safe_href(r.url.format(match="x")))
+    safe_html.cache_clear()
+
+
+def _link(href: str, inner: Token) -> list[Token]:
+    return [Token("link_open", "a", 1, attrs={"href": href}), inner, Token("link_close", "a", -1)]
+
+
+def _first_match(text: str, at: int) -> tuple[re.Match[str], TextLink] | None:
+    found = [(m, r) for r in _text_links if (m := r.pattern.search(text, at))]
+    return min(found, key=lambda f: f[0].start()) if found else None
+
+
+def _split_links(text: str) -> list[Token] | None:
     tokens, start = [], 0
-    for match in REVIEW_IN_TEXT.finditer(text):
+    while hit := _first_match(text, start):
+        match, rule = hit
+        if match.end() == match.start():
+            break
         if match.start() > start:
             tokens.append(Token("text", "", 0, content=text[start : match.start()]))
-        tokens += _review_link(match.group(), Token("text", "", 0, content=match.group()))
+        inner = Token("text", "", 0, content=match.group())
+        tokens += _link(rule.url.format(match=match.group()), inner)
         start = match.end()
+    if not tokens:
+        return None
     if start < len(text):
         tokens.append(Token("text", "", 0, content=text[start:]))
     return tokens
 
 
-def _review_links(state: StateCore) -> None:
-    """Links each review id outside a link, also one written as plain text or as code."""
+def _code_link(code: str) -> str | None:
+    rule = next((r for r in _text_links if r.pattern.fullmatch(code)), None)
+    return rule.url.format(match=code) if rule else None
+
+
+def _text_links_rule(state: StateCore) -> None:
+    """Links each rule's match outside a link, also one written as plain text or as code."""
+    if not _text_links:
+        return
     for block in state.tokens:
         if block.type != "inline" or not block.children:
             continue
         children, depth = [], 0
         for token in block.children:
             depth += {"link_open": 1, "link_close": -1}.get(token.type, 0)
-            if depth == 0 and token.type == "text" and REVIEW_IN_TEXT.search(token.content):
-                children += _split_reviews(token.content)
-            elif depth == 0 and token.type == "code_inline" and REVIEW_IN_TEXT.fullmatch(token.content):
-                children += _review_link(token.content, token)
+            split = _split_links(token.content) if depth == 0 and token.type == "text" else None
+            href = _code_link(token.content) if depth == 0 and token.type == "code_inline" else None
+            if split:
+                children += split
+            elif href:
+                children += _link(href, token)
             else:
                 children.append(token)
         block.children = children
@@ -88,7 +120,7 @@ def _converter() -> MarkdownIt:
     md.validateLink = _safe_href
     md.add_render_rule("link_open", _link_open)
     md.add_render_rule("image", _image)
-    md.core.ruler.push("review_links", _review_links)
+    md.core.ruler.push("text_links", _text_links_rule)
     return md
 
 

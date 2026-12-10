@@ -1,8 +1,10 @@
-"""Project plugins.
+"""Project plugins and extensions.
 
 A project is one module in a plugin package. The module sets `PLUGIN` to a `Plugin` instance.
-The core finds every module in each package at start-up, so a new project needs no change to
-the core. `--plugins` names a package folder that lives outside this repository.
+A module can instead set `EXTENSION` to an `Extension`, which adds behaviour that belongs to a
+company or a tool rather than to one project, such as links for its ids. The core finds every
+module in each package at start-up, so a new project needs no change to the core. `--plugins`
+names a package folder that lives outside this repository.
 """
 
 from __future__ import annotations
@@ -12,9 +14,11 @@ import pkgutil
 import re
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
+
+from ..markup import TextLink
 
 NAME = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
 
@@ -37,37 +41,65 @@ class Plugin:
         return []
 
 
-def discover(package: str = __name__) -> dict[str, Plugin]:
-    plugins: dict[str, Plugin] = {}
+@dataclass(frozen=True)
+class Extension:
+    name: str
+    text_links: tuple[TextLink, ...] = ()
+    """Ids in chat text that become links."""
+
+
+@dataclass
+class Registry:
+    projects: dict[str, Plugin] = field(default_factory=dict)
+    extensions: dict[str, Extension] = field(default_factory=dict)
+
+    def text_links(self) -> list[TextLink]:
+        return [rule for ext in self.extensions.values() for rule in ext.text_links]
+
+    def add(self, origin: str, item: Plugin | Extension) -> None:
+        if not NAME.match(item.name):
+            raise ValueError(f"{origin}: name {item.name!r} must match {NAME.pattern}")
+        if item.name in self.projects or item.name in self.extensions:
+            raise ValueError(f"{origin}: plugin name {item.name!r} is used twice")
+        if isinstance(item, Plugin):
+            self.projects[item.name] = item
+        else:
+            self.extensions[item.name] = item
+
+
+def scan(package: str, registry: Registry) -> None:
     root = importlib.import_module(package)
     for info in pkgutil.iter_modules(root.__path__):
         if info.name.startswith("_"):
             continue
         module = importlib.import_module(f"{package}.{info.name}")
         plugin = getattr(module, "PLUGIN", None)
-        if not isinstance(plugin, Plugin):
-            raise TypeError(f"{module.__name__}: PLUGIN must be a Plugin instance")
-        if not NAME.match(plugin.name):
-            raise ValueError(
-                f"{module.__name__}: plugin name {plugin.name!r} must match {NAME.pattern}"
+        extension = getattr(module, "EXTENSION", None)
+        if plugin is None and isinstance(extension, Extension):
+            registry.add(module.__name__, extension)
+        elif isinstance(plugin, Plugin):
+            registry.add(module.__name__, plugin)
+        else:
+            raise TypeError(
+                f"{module.__name__}: PLUGIN must be a Plugin instance, or EXTENSION an Extension"
             )
-        if plugin.name in plugins:
-            raise ValueError(f"{module.__name__}: plugin name {plugin.name!r} is used twice")
-        plugins[plugin.name] = plugin
-    return plugins
 
 
-def load(folders: Sequence[Path]) -> dict[str, Plugin]:
-    """The plugins of this package and of each package folder, by name."""
-    plugins = discover()
+def discover(package: str = __name__) -> dict[str, Plugin]:
+    registry = Registry()
+    scan(package, registry)
+    return registry.projects
+
+
+def load(folders: Sequence[Path]) -> Registry:
+    """The plugins of this package and of each package folder."""
+    registry = Registry()
+    scan(__name__, registry)
     for folder in folders:
         folder = folder.resolve()
         if not (folder / "__init__.py").is_file():
             raise ValueError(f"{folder}: a plugin folder must be a Python package")
         if str(folder.parent) not in sys.path:
             sys.path.insert(0, str(folder.parent))
-        for name, plugin in discover(folder.name).items():
-            if name in plugins:
-                raise ValueError(f"{folder}: plugin name {name!r} is used twice")
-            plugins[name] = plugin
-    return plugins
+        scan(folder.name, registry)
+    return registry

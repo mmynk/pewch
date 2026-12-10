@@ -20,6 +20,7 @@ from aiohttp import web
 from .chat import ChatRunner
 from .codereview import TOOL as REVIEW_TOOL
 from .codereview import fetch_review_state
+from .markup import set_text_links
 from .mcp import McpClient
 from .plugins import load
 from .reload import supervise
@@ -146,7 +147,9 @@ def main() -> None:
     log_to_file(args.log_file or args.db.parent / "tracker.log")
 
     store = Store(args.db)
-    plugins = load(args.plugins)
+    registry = load(args.plugins)
+    plugins = registry.projects
+    set_text_links(registry.text_links())
     client = McpClient(shlex.split(args.mcp_command), READ_TOOLS)
 
     async def fetch(review_id: str):

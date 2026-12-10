@@ -47,8 +47,9 @@ def test_a_plugin_folder_outside_the_repo_is_loaded(tmp_path):
         "from tracker.plugins import Plugin\nPLUGIN = Plugin(name='ops', label='Ops')\n"
     )
     try:
-        plugins = load([package])
-        assert plugins["ops"].label == "Ops"
+        registry = load([package])
+        assert registry.projects["ops"].label == "Ops"
+        assert "example" in registry.extensions
         with pytest.raises(ValueError, match="'ops' is used twice"):
             load([package, package])
         with pytest.raises(ValueError, match="must be a Python package"):

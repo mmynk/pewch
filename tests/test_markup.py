@@ -1,6 +1,8 @@
+import re
+
 import pytest
 
-from tracker.markup import safe_html
+from tracker.markup import TextLink, safe_html, set_text_links
 
 
 def test_formatting_is_rendered():
@@ -53,20 +55,49 @@ def test_images_become_their_alt_text():
     )
 
 
-def test_review_ids_become_links_wherever_claude_writes_them():
+@pytest.fixture
+def issue_links():
+    set_text_links([TextLink(re.compile(r"\bGH-\d+\b"), "https://example.dev/issues/{match}")])
+    yield
+    set_text_links([])
+
+
+def test_text_link_ids_become_links_wherever_claude_writes_them(issue_links):
     link = (
-        '<a href="https://reviews.example.dev/PR-123" target="_blank" '
+        '<a href="https://example.dev/issues/GH-123" target="_blank" '
         'rel="noopener noreferrer">{}</a>'
     )
-    assert safe_html("See PR-123, then XCR-9.") == (
-        f"<p>See {link.format('PR-123')}, then XCR-9.</p>"
+    assert safe_html("See GH-123, then XGH-9.") == (
+        f"<p>See {link.format('GH-123')}, then XGH-9.</p>"
     )
-    assert safe_html("`PR-123`") == f"<p>{link.format('<code>PR-123</code>')}</p>"
-    assert safe_html("`git show PR-123`") == "<p><code>git show PR-123</code></p>"
-    assert safe_html("[PR-123 fix](https://x.dev/p)") == (
-        '<p><a href="https://x.dev/p" target="_blank" rel="noopener noreferrer">PR-123 fix</a></p>'
+    assert safe_html("`GH-123`") == f"<p>{link.format('<code>GH-123</code>')}</p>"
+    assert safe_html("`git show GH-123`") == "<p><code>git show GH-123</code></p>"
+    assert safe_html("[GH-123 fix](https://x.dev/p)") == (
+        '<p><a href="https://x.dev/p" target="_blank" rel="noopener noreferrer">GH-123 fix</a></p>'
     )
-    assert safe_html("[the fix](https://x.dev/PR-123) PR-123") == (
-        '<p><a href="https://x.dev/PR-123" target="_blank" rel="noopener noreferrer">the fix</a> '
-        f"{link.format('PR-123')}</p>"
+    assert safe_html("[the fix](https://x.dev/GH-123) GH-123") == (
+        '<p><a href="https://x.dev/GH-123" target="_blank" rel="noopener noreferrer">the fix</a> '
+        f"{link.format('GH-123')}</p>"
     )
+
+
+def test_no_rule_means_no_link():
+    assert safe_html("See GH-123.") == "<p>See GH-123.</p>"
+
+
+def test_a_rule_with_an_unsafe_url_is_dropped():
+    set_text_links([TextLink(re.compile(r"GH-\d+"), "javascript:alert('{match}')")])
+    try:
+        assert safe_html("GH-1") == "<p>GH-1</p>"
+    finally:
+        set_text_links([])
+
+
+def test_the_example_extension_links_review_ids():
+    from tracker.plugins.example import EXTENSION
+
+    set_text_links(EXTENSION.text_links)
+    try:
+        assert 'href="https://reviews.example.dev/PR-123"' in safe_html("PR-123")
+    finally:
+        set_text_links([])
