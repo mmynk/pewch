@@ -1,13 +1,17 @@
 # Tracker
 
-A local web page with one table that holds every open task. Each project is a plugin. The
-tracker reads review state by itself, and it never writes to another system.
+A local web page with one table that holds every open task, and chats with Claude Code. Each
+project is a plugin. An extension adds what belongs to one company or tool: links for its ids,
+and the state of its code reviews. The tracker only reads from outside systems.
 
 ## Run
 
 ```sh
-uv run tracker --db ~/tracker/tracker.db
+uv run tracker --plugins ~/my-plugins/my_plugins
 ```
+
+The core holds no project of its own. `--plugins` names a Python package folder with your
+projects and extensions. See "Add a project".
 
 The page uses three fonts: Merriweather for answers, Instrument Sans for the rest and JetBrains
 Mono for code. They stay out of git. Download them once, or the page uses system fonts:
@@ -53,6 +57,7 @@ which every local account can reach; use it only on a desktop that no one else u
 | `--port` | off | Also listen on this port on 127.0.0.1. Every local account can reach it. |
 | `--db` | `~/.local/share/tracker/tracker.db` | SQLite file. Keep it out of the repo. |
 | `--interval` | `300` | Seconds between syncs. "Refresh now" starts one at once. |
+| `--plugins` | `$TRACKER_PLUGINS` | A package folder with plugins. Repeat it for more. The variable holds folders split by `:`. |
 | `--chat-cwd` | `~` | Folder where chat sessions run. |
 | `--claude-command` | `claude` | Command that starts Claude Code. |
 | `--hosts` | `$XDG_RUNTIME_DIR/tracker/hosts` | Folder where other hosts forward their tracker socket. |
@@ -89,13 +94,12 @@ flowchart LR
 ```
 
 - An extension names its MCP servers and the read-only tools of each. The sync loop starts
-  a server on the first call. An extension can start its server with `--include-tools`
-  set to its read tools. The client also refuses any other tool name, so the tracker cannot
-  publish, approve or comment. The MCP server handles its own sign-in. The tracker reads no
-  credential file.
+  a server on the first call. The client refuses every other tool name, so a plugin cannot
+  call a tool that writes. The tracker reads no credential file.
 - Each change to the store bumps a version number. The page holds an event stream open and
   reloads the table when the version changes.
-- A review that is merged or discarded is not read again.
+- A review that is merged or discarded is not read again. The review of a done task is read
+  once.
 - When a read fails, the row keeps the last good state and shows the error under it.
 
 ## Add tasks
@@ -105,20 +109,20 @@ Send rows to the import endpoint. `GET /api/format` gives the full format.
 ```sh
 curl -s --unix-socket "$XDG_RUNTIME_DIR/tracker/tracker.sock" http://localhost/api/import \
   -H "Content-Type: application/json" -d '{
-  "project": "demo",
+  "project": "ops",
   "tasks": [{
     "id": "retry-limit",
     "name": "Retries stop after five tries",
     "description": "The worker gives up on a job after five failed tries.",
     "status": "in_review",
     "priority": "high",
-    "reviews": ["PR-1"],
-    "next_action": "Merge the pull request",
+    "reviews": ["PR-12"],
+    "next_action": "Merge the review",
     "owner": "me",
     "decision": "Five tries, or ten?",
     "blocked_by": [],
     "parent": "",
-    "links": {"explainer": "explainers/retry-limit.html", "ticket": "T-100"}
+    "links": {"explainer": "explainers/retry-limit.html"}
   }]
 }'
 ```
@@ -206,10 +210,12 @@ inline scripts.
 
 ## Add a project
 
-Add one file in `tracker/plugins/`. The core finds it at start-up.
+Make a package folder outside this repository, add one file per project, and pass the folder
+with `--plugins`. The core finds each module at start-up. A module whose name starts with `_`
+holds helpers, and the core does not load it.
 
 ```python
-# tracker/plugins/ops.py
+# ~/my-plugins/my_plugins/ops.py
 from tracker.plugins import Plugin
 
 PLUGIN = Plugin(name="ops", label="Ops")
@@ -218,8 +224,19 @@ PLUGIN = Plugin(name="ops", label="Ops")
 Set `docs_root` to a folder to list the project's docs on the Docs page.
 
 To let the project find rows by itself, subclass `Plugin` and override `collect`. It gets a
-context with `call_tool` for the read-only tools that the extensions list, and returns rows in the import
-format.
+context with `call_tool` for the read-only tools that the extensions list, and returns rows in
+the import format.
+
+## Add an extension
+
+A module sets `EXTENSION` to an `Extension` for what belongs to a company or a tool:
+
+| Field | Gives |
+|---|---|
+| `text_links` | Ids in chat text that become links, such as `PR-12`. |
+| `id_links` | Task link kinds whose value can be an id, which the tracker makes a URL. |
+| `review_sources` | Each one builds a review source from the tool context. A source names its id pattern, its URL and how it reads the state of a review. |
+| `mcp_servers` | The MCP servers behind the tool context, each with its read-only tools. |
 
 ## Check a change
 
