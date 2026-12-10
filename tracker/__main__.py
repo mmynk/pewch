@@ -21,7 +21,7 @@ from .chat import ChatRunner
 from .codereview import TOOL as REVIEW_TOOL
 from .codereview import fetch_review_state
 from .mcp import McpClient
-from .plugins import discover
+from .plugins import load
 from .reload import supervise
 from .sessions import Sessions
 from .store import Store
@@ -126,6 +126,14 @@ def main() -> None:
         help="folder that holds the Claude Code session transcripts",
     )
     parser.add_argument(
+        "--plugins",
+        type=Path,
+        action="append",
+        default=[Path(p) for p in os.environ.get("TRACKER_PLUGINS", "").split(os.pathsep) if p],
+        help="a Python package folder with more project plugins; repeat for more."
+        " TRACKER_PLUGINS holds a list of them, split by ':'",
+    )
+    parser.add_argument(
         "--reload",
         action="store_true",
         help="restart the server when the tracker source changes; open pages reload too",
@@ -133,12 +141,12 @@ def main() -> None:
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
     if args.reload:
-        supervise([a for a in sys.argv[1:] if a != "--reload"])
+        supervise([a for a in sys.argv[1:] if a != "--reload"], args.plugins)
         return
     log_to_file(args.log_file or args.db.parent / "tracker.log")
 
     store = Store(args.db)
-    plugins = discover()
+    plugins = load(args.plugins)
     client = McpClient(shlex.split(args.mcp_command), READ_TOOLS)
 
     async def fetch(review_id: str):

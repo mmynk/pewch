@@ -1,7 +1,8 @@
 """Project plugins.
 
-A project is one module in this package. The module sets `PLUGIN` to a `Plugin` instance.
-The core finds every module here at start-up, so a new project needs no change to the core.
+A project is one module in a plugin package. The module sets `PLUGIN` to a `Plugin` instance.
+The core finds every module in each package at start-up, so a new project needs no change to
+the core. `--plugins` names a package folder that lives outside this repository.
 """
 
 from __future__ import annotations
@@ -9,6 +10,8 @@ from __future__ import annotations
 import importlib
 import pkgutil
 import re
+import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -51,4 +54,20 @@ def discover(package: str = __name__) -> dict[str, Plugin]:
         if plugin.name in plugins:
             raise ValueError(f"{module.__name__}: plugin name {plugin.name!r} is used twice")
         plugins[plugin.name] = plugin
+    return plugins
+
+
+def load(folders: Sequence[Path]) -> dict[str, Plugin]:
+    """The plugins of this package and of each package folder, by name."""
+    plugins = discover()
+    for folder in folders:
+        folder = folder.resolve()
+        if not (folder / "__init__.py").is_file():
+            raise ValueError(f"{folder}: a plugin folder must be a Python package")
+        if str(folder.parent) not in sys.path:
+            sys.path.insert(0, str(folder.parent))
+        for name, plugin in discover(folder.name).items():
+            if name in plugins:
+                raise ValueError(f"{folder}: plugin name {name!r} is used twice")
+            plugins[name] = plugin
     return plugins

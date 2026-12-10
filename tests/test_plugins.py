@@ -2,7 +2,7 @@ import sys
 
 import pytest
 
-from tracker.plugins import discover
+from tracker.plugins import discover, load
 
 
 def test_demo_is_found():
@@ -36,4 +36,24 @@ def test_module_without_a_plugin_is_an_error(tmp_path, monkeypatch):
             discover("badplugins")
     finally:
         for name in [n for n in sys.modules if n.startswith("badplugins")]:
+            del sys.modules[name]
+
+
+def test_a_plugin_folder_outside_the_repo_is_loaded(tmp_path):
+    package = tmp_path / "company_plugins"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    (package / "ops.py").write_text(
+        "from tracker.plugins import Plugin\nPLUGIN = Plugin(name='ops', label='Ops')\n"
+    )
+    try:
+        plugins = load([package])
+        assert plugins["ops"].label == "Ops"
+        with pytest.raises(ValueError, match="'ops' is used twice"):
+            load([package, package])
+        with pytest.raises(ValueError, match="must be a Python package"):
+            load([tmp_path])
+    finally:
+        sys.path.remove(str(tmp_path))
+        for name in [n for n in sys.modules if n.startswith("company_plugins")]:
             del sys.modules[name]

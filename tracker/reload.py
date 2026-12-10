@@ -36,11 +36,13 @@ def syntax_error(root: Path = PACKAGE) -> str | None:
     return None
 
 
-def supervise(child_args: Sequence[str], poll_s: float = 1.0) -> None:
-    """A syntax error keeps the running server, so a half-saved file never stops the service."""
+def supervise(child_args: Sequence[str], extra: Sequence[Path] = (), poll_s: float = 1.0) -> None:
+    """Also watches each folder in `extra`. A syntax error keeps the running server, so a
+    half-saved file never stops the service."""
     argv = [sys.executable, "-m", "tracker", *child_args]
+    roots = [PACKAGE, *extra]
     child = subprocess.Popen(argv)
-    seen = snapshot()
+    seen = _snapshot_all(roots)
 
     def stop(*_: object) -> None:
         _end(child)
@@ -48,20 +50,24 @@ def supervise(child_args: Sequence[str], poll_s: float = 1.0) -> None:
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
-    log.info("reload: watching %s", PACKAGE)
+    log.info("reload: watching %s", ", ".join(map(str, roots)))
     while True:
         time.sleep(poll_s)
-        now = snapshot()
+        now = _snapshot_all(roots)
         if now == seen:
             continue
         seen = now
-        error = syntax_error()
+        error = next((e for root in roots if (e := syntax_error(root))), None)
         if error:
             log.error("reload: not restarting, %s", error)
             continue
         log.info("reload: source changed, restarting the server")
         _end(child)
         child = subprocess.Popen(argv)
+
+
+def _snapshot_all(roots: Sequence[Path]) -> dict[str, int]:
+    return {path: mtime for root in roots for path, mtime in snapshot(root).items()}
 
 
 def _end(child: subprocess.Popen[bytes]) -> None:
