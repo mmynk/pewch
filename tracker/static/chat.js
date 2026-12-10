@@ -107,7 +107,31 @@ document.getElementById("notify").addEventListener("click", async () => {
 });
 showNotifyButton();
 
-async function loadList() {
+// Runs one call at a time. A call that comes during a run makes one more run after it, so
+// the last render always holds the newest state: an older answer cannot draw over a newer one.
+function oneAtATime(fn) {
+  let running = null;
+  let again = false;
+  return () => {
+    if (running) {
+      again = true;
+      return running;
+    }
+    running = (async () => {
+      try {
+        do {
+          again = false;
+          await fn();
+        } while (again);
+      } finally {
+        running = null;
+      }
+    })();
+    return running;
+  };
+}
+
+const loadList = oneAtATime(async () => {
   const body = await api("/api/chats");
   trackTurns(body.chats);
   if (!current) document.getElementById("cwd").textContent = `New chats read in ${body.cwd}`;
@@ -118,7 +142,7 @@ async function loadList() {
         c.running ? h("span", { class: "busy" }, "working · ") : null,
         c.tasks.length ? h("span", { class: "busy" }, `${c.tasks.length} in background · `) : null,
         ago(c.updated_at)))));
-}
+});
 
 // Each "html" value comes from the server's Markdown renderer, which escapes raw HTML.
 // The page CSP also blocks any script in it.
@@ -238,12 +262,14 @@ document.getElementById("new-below").addEventListener("click", () => {
 });
 document.getElementById("log").addEventListener("scroll", () => newBelow(false));
 
-async function loadChat() {
+const loadChat = oneAtATime(async () => {
   const log = document.getElementById("log");
   document.getElementById("empty").hidden = Boolean(current);
   log.hidden = !current;
   if (!current) return;
-  const body = await api(`/api/chats/${current}`);
+  const id = current;
+  const body = await api(`/api/chats/${id}`);
+  if (id !== current) return;
   const running = body.chat.running;
   document.getElementById("cwd").textContent = `Claude reads in ${body.chat.cwd}`;
   const atBottom = nearBottom(log);
@@ -281,7 +307,7 @@ async function loadChat() {
   document.getElementById("state").textContent = branch
     ? "Branch: your first message starts a copy of the session."
     : body.chat.session_started ? "" : "New session";
-}
+});
 
 async function open(id) {
   current = id;
@@ -400,6 +426,7 @@ document.getElementById("stop").addEventListener("click", cancel);
 const events = new EventSource("/api/events");
 reloadOnRestart(events);
 events.addEventListener("version", refresh);
+events.addEventListener("open", refresh); // events sent while the stream was down are lost
 events.addEventListener("live", (e) => {
   if (JSON.parse(e.data).chat === current) loadChat();
 });
