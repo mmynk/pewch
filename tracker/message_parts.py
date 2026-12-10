@@ -38,8 +38,9 @@ PEER_SENDER = {
 """Each tag that wraps a message from another session, and the attribute that names its sender."""
 REPORT_START = "The report follows:"
 """Claude Code puts a frame before a subagent's report, and indents each line of the report."""
-PEER_NOTE = "This came from another Claude session"
-"""Claude Code adds this note for the model after a message from another session."""
+PEER_NOTES = ("This came from another Claude session", 'That "other Claude session" is')
+"""Claude Code adds a note for the model after a message from another session. Each note
+starts with one of these."""
 INTERRUPTED = {"[Request interrupted by user]", "[Request interrupted by user for tool use]"}
 OUTPUT_LABELS = {
     "local-command-stdout": "Output",
@@ -58,7 +59,7 @@ def _first_line(text: str, limit: int = 160) -> str:
 
 def _text(text: str) -> Part | None:
     text = text.strip()
-    if not text or text.startswith(PEER_NOTE):
+    if not text or text.startswith(PEER_NOTES):
         return None
     if text in INTERRUPTED:
         return {"kind": "note", "text": "Interrupted"}

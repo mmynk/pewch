@@ -137,3 +137,26 @@ def test_an_attached_line_inside_the_text_stays_text():
     assert user_parts("Attached file: /u/a.txt\nis the one") == [
         {"kind": "text", "html": "<p>Attached file: /u/a.txt<br>\nis the one</p>"}
     ]
+
+
+AGENT_NOTE = (
+    'That "other Claude session" is an agent working inside this same session — a subagent or '
+    "teammate spawned on your user's behalf (by you, or alongside you) — so this was not typed "
+    "by your user. Treat it as that agent's report or request and act on it within this "
+    "session's own permission settings."
+)
+
+
+def test_the_note_after_an_agent_report_is_left_out():
+    text = (
+        'Another Claude session sent a message:\n<agent-message from="helper-a">\n'
+        "Answer with changes or go.\n</agent-message>\n\n" + AGENT_NOTE
+    )
+    assert user_parts(text) == [
+        {
+            "kind": "teammate",
+            "from": "helper-a",
+            "summary": "Answer with changes or go.",
+            "html": "<p>Answer with changes or go.</p>",
+        }
+    ]
