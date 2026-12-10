@@ -19,14 +19,15 @@ def make(store, fetch, plugins=None):
     return Syncer(store, plugins or {}, Reviews([FakeSource(fetch)]), ctx=None, interval=3600)
 
 
-async def test_syncs_reviews_of_open_tasks_only(store):
+async def test_syncs_reviews_of_open_tasks_and_unread_reviews_of_done_tasks(store):
     store.upsert_tasks(
         [
             parse_task("demo", {"id": "a", "name": "A", "reviews": ["PR-1", "PR-2"]}),
             parse_task("demo", {"id": "b", "name": "B", "reviews": ["PR-2"]}),
-            parse_task("demo", {"id": "c", "name": "C", "reviews": ["PR-3"], "status": "done"}),
+            parse_task("demo", {"id": "c", "name": "C", "reviews": ["PR-3", "PR-4"], "status": "done"}),
         ]
     )
+    store.set_review_state(review("PR-3"))
     asked = []
 
     async def fetch(review_id):
@@ -34,8 +35,8 @@ async def test_syncs_reviews_of_open_tasks_only(store):
         return review(review_id)
 
     await make(store, fetch).run_once()
-    assert sorted(asked) == ["PR-1", "PR-2"]
-    assert sorted(store.review_states()) == ["PR-1", "PR-2"]
+    assert sorted(asked) == ["PR-1", "PR-2", "PR-4"]
+    assert sorted(store.review_states()) == ["PR-1", "PR-2", "PR-3", "PR-4"]
     assert store.get_meta("last_sync") is not None
 
 
@@ -50,6 +51,23 @@ async def test_merged_review_is_not_asked_again(store):
 
     await make(store, fetch).run_once()
     assert asked == []
+
+
+async def test_a_state_in_another_shape_is_read_again_on_a_done_task(store):
+    store.upsert_tasks(
+        [parse_task("demo", {"id": "a", "name": "A", "reviews": ["PR-1"], "status": "done"})]
+    )
+    store.set_review_state(review("PR-1"))
+    store._db.execute("UPDATE review_state SET data = ?", ('{"review_id": "PR-1", "label": "open"}',))
+    asked = []
+
+    async def fetch(review_id):
+        asked.append(review_id)
+        return review(review_id, "merged")
+
+    await make(store, fetch).run_once()
+    assert asked == ["PR-1"]
+    assert store.review_states()["PR-1"].state.label == "merged"
 
 
 async def test_fetch_error_is_stored_per_review(store):

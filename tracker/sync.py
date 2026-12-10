@@ -95,13 +95,16 @@ class Syncer:
         states = self._store.review_states()
         reviews: dict[str, None] = {}
         for stored in self._store.tasks():
-            if stored.task.status == "done":
-                continue
+            done = stored.task.status == "done"
             for review_id in stored.task.reviews:
                 if self.reviews.source(review_id) is None:
                     continue
                 known = states.get(review_id)
-                if known and known.state and known.state.final and not known.error:
+                if done:
+                    # A done task needs one readable state, for its drift note.
+                    if known and (known.state or known.error):
+                        continue
+                elif known and known.state and known.state.final and not known.error:
                     continue
                 reviews[review_id] = None
         return list(reviews)
