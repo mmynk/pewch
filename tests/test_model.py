@@ -1,6 +1,8 @@
+import re
+
 import pytest
 
-from tracker.model import InvalidTask, Task, parse_task
+from tracker.model import InvalidTask, Task, parse_task, set_review_ids
 
 
 def test_full_row_parses_to_the_expected_task(ticket_links):
@@ -50,7 +52,7 @@ def test_defaults_fill_missing_optional_fields():
         ({"name": "A"}, "id: required"),
         ({"id": "A B", "name": "A"}, "id:"),
         ({"id": "a", "name": "A", "status": "waiting"}, "status:"),
-        ({"id": "a", "name": "A", "reviews": ["12345"]}, "reviews:"),
+        ({"id": "a", "name": "A", "reviews": ["PR 1"]}, "reviews:"),
         ({"id": "a", "name": "A", "reviews": "PR-1"}, "reviews: must be a list"),
         ({"id": "a", "name": "A", "parent": "a"}, "own parent"),
         ({"id": "a", "name": "A", "links": {"slack": "javascript:alert(1)"}}, "links.slack"),
@@ -64,3 +66,13 @@ def test_defaults_fill_missing_optional_fields():
 def test_bad_rows_name_the_field(raw, message):
     with pytest.raises(InvalidTask, match=message):
         parse_task("demo", raw)
+
+
+def test_a_review_id_must_fit_a_loaded_source():
+    set_review_ids([(re.compile(r"PR-\d+"), "PR-12")])
+    try:
+        assert parse_task("demo", {"id": "a", "name": "A", "reviews": ["PR-1"]}).reviews == ("PR-1",)
+        with pytest.raises(InvalidTask, match="'12345' is not a review id like PR-12"):
+            parse_task("demo", {"id": "a", "name": "A", "reviews": ["12345"]})
+    finally:
+        set_review_ids([])

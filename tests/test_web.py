@@ -4,10 +4,11 @@ import json
 from pathlib import Path
 
 import pytest
-from conftest import FAKE_CLAUDE, review_state
+from conftest import FAKE_CLAUDE, FakeSource, review
 
 from tracker.chat import ChatRunner
 from tracker.plugins import Plugin
+from tracker.reviews import Reviews
 from tracker.sessions import Sessions
 from tracker.sync import Syncer
 from tracker.uploads import Uploads
@@ -33,10 +34,10 @@ def docs(tmp_path):
 @pytest.fixture
 async def client(aiohttp_client, store, docs, tmp_path):
     async def fetch(review_id):
-        return review_state(review_id)
+        return review(review_id)
 
     plugins = {"demo": Plugin(name="demo", label="Demo", docs_root=docs)}
-    syncer = Syncer(store, plugins, fetch, ctx=None, interval=3600)
+    syncer = Syncer(store, plugins, Reviews([FakeSource(fetch)]), ctx=None, interval=3600)
     sessions = Sessions(tmp_path / "projects", FAKE_CLAUDE, cache_s=0)
     chat = ChatRunner(
         store, FAKE_CLAUDE, tmp_path, tmp_path / "run", live_elsewhere=sessions.is_live

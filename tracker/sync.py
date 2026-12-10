@@ -1,22 +1,19 @@
-"""Periodic sync: plugin rows, then the review state of every review on an open task."""
+"""Periodic sync: plugin rows, then the state of every review on an open task."""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
 import logging
-from collections.abc import Awaitable, Callable
 from typing import Any
 
-from .codereview import CrState
 from .mcp import McpError
 from .model import InvalidTask, parse_task
 from .plugins import Context, Plugin
+from .reviews import ReviewError, Reviews
 from .store import Store, now
 
 log = logging.getLogger(__name__)
-
-FetchCr = Callable[[str], Awaitable[CrState]]
 
 
 class Syncer:
@@ -24,14 +21,14 @@ class Syncer:
         self,
         store: Store,
         plugins: dict[str, Plugin],
-        fetch_review: FetchCr,
+        reviews: Reviews,
         ctx: Context,
         interval: float = 300.0,
         concurrency: int = 4,
     ):
         self._store = store
         self._plugins = plugins
-        self._fetch_review = fetch_review
+        self.reviews = reviews
         self._ctx = ctx
         self._interval = interval
         self._limit = asyncio.Semaphore(concurrency)
@@ -101,6 +98,8 @@ class Syncer:
             if stored.task.status == "done":
                 continue
             for review_id in stored.task.reviews:
+                if self.reviews.source(review_id) is None:
+                    continue
                 known = states.get(review_id)
                 if known and known.state and known.state.final and not known.error:
                     continue
@@ -110,8 +109,8 @@ class Syncer:
     async def _sync_review(self, review_id: str) -> None:
         async with self._limit:
             try:
-                state = await self._fetch_review(review_id)
-            except McpError as err:
+                state = await self.reviews.fetch(review_id)
+            except ReviewError as err:
                 self._store.set_review_error(review_id, str(err))
                 return
             self._store.set_review_state(state)

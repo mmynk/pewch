@@ -1,4 +1,4 @@
-"""SQLite store for task rows, their change history and the last review state of each review."""
+"""SQLite store for task rows, their change history and the last state of each review."""
 
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from .codereview import CrState
 from .model import Task
+from .reviews import ReviewState
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tasks (
@@ -73,7 +73,7 @@ class StoredTask:
 
 @dataclass(frozen=True)
 class StoredReview:
-    state: CrState | None
+    state: ReviewState | None
     fetched_at: str | None
     error: str | None
     error_at: str | None
@@ -147,7 +147,7 @@ class Store:
         )
         return [(at, json.loads(data)) for at, data in rows]
 
-    def set_review_state(self, state: CrState) -> bool:
+    def set_review_state(self, state: ReviewState) -> bool:
         data = json.dumps(state.to_json(), sort_keys=True)
         with self._transaction():
             row = self._db.execute("SELECT data, error FROM review_state WHERE review_id = ?", (state.review_id,))
@@ -185,7 +185,10 @@ class Store:
         rows = self._db.execute("SELECT review_id, data, fetched_at, error, error_at FROM review_state")
         return {
             review_id: StoredReview(
-                CrState.from_json(json.loads(data)) if data else None, fetched_at, error, error_at
+                ReviewState.from_json(json.loads(data)) if data else None,
+                fetched_at,
+                error,
+                error_at,
             )
             for review_id, data, fetched_at, error, error_at in rows
         }

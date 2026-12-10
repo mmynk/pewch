@@ -19,12 +19,12 @@ from aiohttp import web
 
 from .chat import ChatRunner
 from .codereview import TOOL as REVIEW_TOOL
-from .codereview import fetch_review_state
 from .markup import set_text_links
 from .mcp import McpClient
-from .model import set_id_links
+from .model import set_id_links, set_review_ids
 from .plugins import load
 from .reload import supervise
+from .reviews import Reviews
 from .sessions import Sessions
 from .store import Store
 from .sync import Syncer
@@ -153,11 +153,9 @@ def main() -> None:
     set_text_links(registry.text_links())
     set_id_links(registry.id_links())
     client = McpClient(shlex.split(args.mcp_command), READ_TOOLS)
-
-    async def fetch(review_id: str):
-        return await fetch_review_state(client, review_id)
-
-    syncer = Syncer(store, plugins, fetch, client, interval=args.interval)
+    reviews = Reviews(registry.review_sources(client))
+    set_review_ids([(source.pattern, source.example) for source in reviews.sources])
+    syncer = Syncer(store, plugins, reviews, client, interval=args.interval)
     claude = shlex.split(args.claude_command)
     sessions = Sessions(args.claude_projects, claude)
     run_dir = args.db.parent / "run"

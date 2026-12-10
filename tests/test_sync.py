@@ -1,8 +1,8 @@
-from conftest import review_state
+from conftest import FakeSource, review
 
-from tracker.mcp import McpError
 from tracker.model import parse_task
 from tracker.plugins import Plugin
+from tracker.reviews import ReviewError, Reviews
 from tracker.sync import Syncer
 
 
@@ -16,7 +16,7 @@ class Rows(Plugin):
 
 
 def make(store, fetch, plugins=None):
-    return Syncer(store, plugins or {}, fetch, ctx=None, interval=3600)
+    return Syncer(store, plugins or {}, Reviews([FakeSource(fetch)]), ctx=None, interval=3600)
 
 
 async def test_syncs_reviews_of_open_tasks_only(store):
@@ -31,7 +31,7 @@ async def test_syncs_reviews_of_open_tasks_only(store):
 
     async def fetch(review_id):
         asked.append(review_id)
-        return review_state(review_id)
+        return review(review_id)
 
     await make(store, fetch).run_once()
     assert sorted(asked) == ["PR-1", "PR-2"]
@@ -41,12 +41,12 @@ async def test_syncs_reviews_of_open_tasks_only(store):
 
 async def test_merged_review_is_not_asked_again(store):
     store.upsert_tasks([parse_task("demo", {"id": "a", "name": "A", "reviews": ["PR-1"]})])
-    store.set_review_state(review_state("PR-1", "SHIPPED", merged=True))
+    store.set_review_state(review("PR-1", "merged"))
     asked = []
 
     async def fetch(review_id):
         asked.append(review_id)
-        return review_state(review_id)
+        return review(review_id)
 
     await make(store, fetch).run_once()
     assert asked == []
@@ -56,7 +56,7 @@ async def test_fetch_error_is_stored_per_review(store):
     store.upsert_tasks([parse_task("demo", {"id": "a", "name": "A", "reviews": ["PR-1"]})])
 
     async def fetch(review_id):
-        raise McpError("no answer in 60 s")
+        raise ReviewError("no answer in 60 s")
 
     await make(store, fetch).run_once()
     assert store.review_states()["PR-1"].error == "no answer in 60 s"
@@ -64,7 +64,7 @@ async def test_fetch_error_is_stored_per_review(store):
 
 async def test_plugin_rows_are_validated_and_stored(store):
     async def fetch(review_id):
-        return review_state(review_id)
+        return review(review_id)
 
     syncer = make(store, fetch, {"ops": Rows([{"id": "x", "name": "X"}])})
     await syncer.run_once()
@@ -74,7 +74,7 @@ async def test_plugin_rows_are_validated_and_stored(store):
 
 async def test_bad_plugin_row_is_reported_not_stored(store):
     async def fetch(review_id):
-        return review_state(review_id)
+        return review(review_id)
 
     syncer = make(store, fetch, {"ops": Rows([{"id": "x"}])})
     await syncer.run_once()

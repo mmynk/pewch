@@ -5,7 +5,6 @@ const STATUS_LABEL = {
   blocked: "Blocked", deploying: "Deploying", done: "Done",
 };
 const PRIORITY_RANK = { high: 0, normal: 1, low: 2 };
-const REVIEW_ID = /^PR-\d+$/;
 const SAVED = "tracker.filters";
 
 let data = null;
@@ -82,11 +81,9 @@ function reviewCell(t) {
   return h("td", { class: "review_id" }, t.review_states.map((c) => {
     const s = c.state;
     const label = s ? s.label : "not synced";
-    const detail = s ? [`rev ${s.revision}`, `${s.approvers.length} approval${s.approvers.length === 1 ? "" : "s"}`] : [];
-    if (s && s.failed_checks.length) detail.push(`failed: ${s.failed_checks.join(", ")}`);
-    if (s && s.open_critical_comments) detail.push(`${s.open_critical_comments} open critical comments`);
+    const detail = s ? s.details : [];
     return h("div", { class: "reviewline" },
-      link(c.url, c.review_id), " ",
+      c.url ? link(c.url, c.review_id) : c.review_id, " ",
       h("span", { class: `pill review-${s ? s.label : "unknown"}` }, label),
       detail.length ? h("span", { class: "stage", title: s && s.summary }, detail.join(" · ")) : null,
       c.error ? h("span", { class: "err", title: c.error }, `Sync failed ${ago(c.error_at)}: ${c.error.slice(0, 120)}`) : null,
@@ -98,7 +95,7 @@ function blockedCell(t, byKey) {
   if (!t.blocked_by.length) return h("td", { class: "mute" }, "-");
   return h("td", {}, t.blocked_by.map((b, i) => {
     const other = byKey.get(`${t.project}:${b}`);
-    const item = REVIEW_ID.test(b) ? link(`https://reviews.example.dev/${b}`, b)
+    const item = t.blocked_urls[b] ? link(t.blocked_urls[b], b)
       : other ? h("span", { title: b }, other.name) : b;
     return [i ? ", " : "", item];
   }));
@@ -163,7 +160,7 @@ function renderRows() {
 function renderSync() {
   const s = data.sync;
   document.getElementById("sync").textContent = s.running
-    ? "Syncing reviews..." : `Reviews synced ${ago(s.last_sync)}`;
+    ? "Syncing..." : `Synced ${ago(s.last_sync)}`;
   const banner = document.getElementById("banner");
   banner.hidden = !s.error;
   banner.textContent = s.error || "";

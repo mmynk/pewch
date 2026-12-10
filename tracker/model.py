@@ -12,8 +12,7 @@ PRIORITIES = ("high", "normal", "low")
 LINK_KINDS = ("explainer", "slack")
 """The link kinds of the core. An extension adds kinds whose value can be an id."""
 
-REVIEW_ID = re.compile(r"^PR-\d{1,12}$")
-REVIEW_URL = "https://reviews.example.dev/{review_id}"
+REVIEW_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._#:/-]{0,63}$")
 TASK_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,99}$")
 HTTPS_URL = re.compile(r"^https://[^\s]+$")
 
@@ -79,8 +78,11 @@ def parse_task(project: str, raw: Any) -> Task:
 
     reviews = _text_list(raw, "reviews")
     for review_id in reviews:
-        if not REVIEW_ID.match(review_id):
-            raise InvalidTask(f"reviews: {review_id!r} is not a review id like PR-12")
+        if not REVIEW_ID.match(review_id) or (
+            _review_ids and not any(p.fullmatch(review_id) for p, _ in _review_ids)
+        ):
+            examples = " or ".join(e for _, e in _review_ids) or "PR-12"
+            raise InvalidTask(f"reviews: {review_id!r} is not a review id like {examples}")
 
     parent = _text(raw, "parent", 100)
     if parent == task_id:
@@ -142,6 +144,12 @@ class IdLink:
 
 
 _id_links: dict[str, IdLink] = {}
+_review_ids: list[tuple[re.Pattern[str], str]] = []
+
+
+def set_review_ids(ids: Sequence[tuple[re.Pattern[str], str]]) -> None:
+    """The id pattern and an example id of each review source. With none, any safe id is valid."""
+    _review_ids[:] = ids
 
 
 def set_id_links(kinds: Sequence[IdLink]) -> None:

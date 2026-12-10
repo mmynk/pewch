@@ -1,6 +1,6 @@
 import sqlite3
 
-from conftest import review_state
+from conftest import review
 
 from tracker.model import parse_task
 from tracker.store import Store
@@ -39,7 +39,7 @@ def test_same_id_in_two_projects_is_two_rows(store):
 
 
 def test_review_error_keeps_the_last_good_state(store):
-    store.set_review_state(review_state("PR-1", approved=True))
+    store.set_review_state(review("PR-1", "approved"))
     store.set_review_error("PR-1", "no answer in 60 s")
     stored = store.review_states()["PR-1"]
     assert (stored.state.label, stored.error) == ("approved", "no answer in 60 s")
@@ -47,14 +47,14 @@ def test_review_error_keeps_the_last_good_state(store):
 
 def test_good_state_clears_the_error(store):
     store.set_review_error("PR-1", "boom")
-    store.set_review_state(review_state("PR-1"))
+    store.set_review_state(review("PR-1"))
     stored = store.review_states()["PR-1"]
     assert (stored.state.label, stored.error) == ("open", None)
 
 
 def test_unchanged_review_state_does_not_bump(store):
-    store.set_review_state(review_state("PR-1"))
-    assert store.set_review_state(review_state("PR-1")) is False
+    store.set_review_state(review("PR-1"))
+    assert store.set_review_state(review("PR-1")) is False
     assert store.version == 1
 
 

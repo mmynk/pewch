@@ -19,6 +19,7 @@ from .markup import safe_html
 from .message_parts import user_parts
 from .model import LINK_KINDS, PRIORITIES, STATUSES, InvalidTask, link_kinds, parse_task
 from .plugins import Plugin
+from .reviews import Reviews
 from .sessions import LiveListError, Sessions, history, title
 from .store import Store
 from .sync import Syncer
@@ -113,7 +114,7 @@ async def get_tasks(request: web.Request) -> web.Response:
         {
             "version": store.version,
             "projects": [{"name": p.name, "label": p.label} for p in plugins.values()],
-            "tasks": task_rows(store.tasks(), store.review_states()),
+            "tasks": task_rows(store.tasks(), store.review_states(), request.app[SYNCER].reviews),
             "sync": request.app[SYNCER].status(),
         }
     )
@@ -177,7 +178,7 @@ async def get_format(request: web.Request) -> web.Response:
                 "description": "one or two sentences.",
                 "status": f"one of {', '.join(STATUSES)}. Default todo.",
                 "priority": f"one of {', '.join(PRIORITIES)}. Default normal.",
-                "reviews": "list of review ids, e.g. PR-1. The tracker reads their review state.",
+                "reviews": _reviews_note(request.app[SYNCER].reviews),
                 "next_action": "the next step, e.g. 'Merge the pull request'.",
                 "owner": "who takes the next step, e.g. Alex, session demo-1, reviewer.",
                 "decision": "the exact question Alex must answer. Empty when none.",
@@ -189,6 +190,13 @@ async def get_format(request: web.Request) -> web.Response:
             },
         }
     )
+
+
+def _reviews_note(reviews: Reviews) -> str:
+    if not reviews.sources:
+        return "list of code review ids. No review source is loaded, so the tracker reads none."
+    sources = ", ".join(f"{s.name} ({s.example})" for s in reviews.sources)
+    return f"list of code review ids. The tracker reads their state from {sources}."
 
 
 def _id_kinds_note() -> str:

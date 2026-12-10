@@ -13,13 +13,16 @@ import importlib
 import pkgutil
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from ..markup import TextLink
 from ..model import IdLink
+
+if TYPE_CHECKING:
+    from ..reviews import ReviewSource
 
 NAME = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
 
@@ -49,6 +52,8 @@ class Extension:
     """Ids in chat text that become links."""
     id_links: tuple[IdLink, ...] = ()
     """Task link kinds whose value can be an id."""
+    review_sources: tuple[Callable[[Context], ReviewSource], ...] = ()
+    """Each one builds a review source from the tool context."""
 
 
 @dataclass
@@ -61,6 +66,9 @@ class Registry:
 
     def id_links(self) -> list[IdLink]:
         return [kind for ext in self.extensions.values() for kind in ext.id_links]
+
+    def review_sources(self, ctx: Context) -> list[ReviewSource]:
+        return [build(ctx) for ext in self.extensions.values() for build in ext.review_sources]
 
     def add(self, origin: str, item: Plugin | Extension) -> None:
         if not NAME.match(item.name):

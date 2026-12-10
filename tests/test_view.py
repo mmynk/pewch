@@ -1,7 +1,8 @@
 import pytest
-from conftest import review_state
+from conftest import FakeSource, review
 
 from tracker.model import parse_task
+from tracker.reviews import Reviews
 from tracker.store import StoredReview
 from tracker.view import drift, task_rows
 
@@ -15,15 +16,15 @@ def reviews(*states):
     [
         (
             "in_review",
-            [review_state("PR-1", "SHIPPED", merged=True)],
-            "Status says in review. Review says merged.",
+            [review("PR-1", "merged")],
+            "Status says in review. Example says merged.",
         ),
-        ("in_review", [review_state("PR-1", "SHIPPED", merged=True), review_state("PR-2")], ""),
-        ("done", [review_state("PR-1")], "Status says done. Review says PR-1 is not merged."),
-        ("done", [review_state("PR-1", "SHIPPED", merged=True)], ""),
-        ("in_review", [review_state("PR-1", approved=True)], ""),
-        ("blocked", [review_state("PR-1", "DISCARDED")], "Review says discarded."),
-        ("deploying", [review_state("PR-1", "SHIPPED", merged=True)], ""),
+        ("in_review", [review("PR-1", "merged"), review("PR-2")], ""),
+        ("done", [review("PR-1")], "Status says done. Example says PR-1 is not merged."),
+        ("done", [review("PR-1", "merged")], ""),
+        ("in_review", [review("PR-1", "approved")], ""),
+        ("blocked", [review("PR-1", "discarded")], "Example says discarded."),
+        ("deploying", [review("PR-1", "merged")], ""),
     ],
 )
 def test_drift(status, states, expected):
@@ -35,7 +36,7 @@ def test_drift(status, states, expected):
 
 def test_drift_is_empty_until_every_review_is_synced():
     task = parse_task("demo", {"id": "a", "name": "A", "status": "done", "reviews": ["PR-1", "PR-2"]})
-    assert drift(task, reviews(review_state("PR-1"))) == ""
+    assert drift(task, reviews(review("PR-1"))) == ""
 
 
 def test_row_links_and_review_view(store, ticket_links):
@@ -44,7 +45,7 @@ def test_row_links_and_review_view(store, ticket_links):
         {
             "id": "a",
             "name": "A",
-            "reviews": ["PR-7"],
+            "reviews": ["PR-7", "PR-3"],
             "links": {
                 "explainer": "explainers/two words.html",
                 "ticket": "T-123456",
@@ -54,16 +55,19 @@ def test_row_links_and_review_view(store, ticket_links):
     )
     store.upsert_tasks([task])
     store.set_review_error("PR-7", "boom")
-    (row,) = task_rows(store.tasks(), store.review_states())
+    (row,) = task_rows(store.tasks(), store.review_states(), Reviews([FakeSource(None)]))
     assert row["key"] == "demo:a"
     assert row["links"] == {
         "explainer": "/docs/demo/explainers/two%20words.html",
         "ticket": "https://tickets.example.dev/T-123456",
         "slack": "https://example.slack.com/archives/C1/p1",
     }
-    (review_id,) = row["review_states"]
-    assert (review_id["url"], review_id["error"], "state" in review_id) == (
-        "https://reviews.example.dev/PR-7",
-        "boom",
-        False,
-    )
+    assert row["review_states"] == [
+        {
+            "review_id": "PR-7",
+            "url": "https://reviews.example.dev/PR-7",
+            "error": "boom",
+            "error_at": row["review_states"][0]["error_at"],
+        },
+        {"review_id": "PR-3", "url": None},
+    ]
