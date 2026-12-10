@@ -250,6 +250,11 @@ function showDraft(text) {
   if (atBottom) log.scrollTop = log.scrollHeight;
 }
 
+// Tool steps do not count as new messages.
+function messageCount(messages) {
+  return messages.filter((m) => m.role !== "tool").length;
+}
+
 // Shows the "New messages" button when messages arrive while the reader is scrolled up.
 function newBelow(more) {
   const button = document.getElementById("new-below");
@@ -306,8 +311,9 @@ const loadChat = oneAtATime(async () => {
   const opened = shownCount === -1;
   if (opened || atBottom) log.scrollTop = log.scrollHeight;
   else log.scrollTop = top;
-  newBelow(!opened && !atBottom && body.messages.length > shownCount);
-  shownCount = body.messages.length;
+  const count = messageCount(body.messages);
+  newBelow(!opened && !atBottom && count > shownCount);
+  shownCount = count;
   const stop = document.getElementById("stop");
   stop.hidden = !running;
   stop.textContent = held.length ? "Cancel queued" : "Stop";
