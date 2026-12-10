@@ -5,6 +5,7 @@ let shownCount = -1;
 let sent = [];
 let recall = { index: -1, draft: "" };
 let held = [];
+let background = []; // the current chat's background tasks and agents
 
 function showError(text) {
   const banner = document.getElementById("banner");
@@ -289,6 +290,7 @@ const loadChat = oneAtATime(async () => {
         t.doing ? h("div", { class: "doing" }, t.doing) : null))));
   }
   held = body.chat.queued.filter((q) => q.cancellable);
+  background = body.chat.tasks;
   for (const q of body.chat.queued) {
     const els = partEls({ parts: q.parts });
     const bubble = els.find((el) => el.matches(".msg.user")) || h("div", { class: "msg user" }, q.text);
@@ -408,20 +410,30 @@ sessionsBox.addEventListener("toggle", () => {
 async function takeBack(id) {
   const { texts } = await api(`/api/chats/${current}/queue/cancel`, id ? { id } : {});
   if (!texts.length) return false;
-  const box = document.getElementById("text");
-  box.value = [...texts, box.value].filter(Boolean).join("\n\n");
-  box.focus();
-  box.setSelectionRange(box.value.length, box.value.length);
+  putBack(texts);
   await loadChat();
   return true;
 }
 
-// With messages waiting, cancel takes them back. With none, it stops Claude.
+function putBack(texts) {
+  const box = document.getElementById("text");
+  box.value = [...texts, box.value].filter(Boolean).join("\n\n");
+  box.focus();
+  box.setSelectionRange(box.value.length, box.value.length);
+}
+
+// With messages waiting, cancel takes them back. With none, it stops Claude. A turn that shows
+// nothing yet also gives its message back to the box. Claude Code stops every background task
+// and agent with the turn, so the page asks first.
 async function cancel() {
   if (!current) return;
   try {
     if (held.length && await takeBack()) return;
-    await api(`/api/chats/${current}/stop`, {});
+    const n = background.length;
+    if (n && !confirm(`Stop also ends the ${n === 1 ? "background task" : `${n} background tasks`} of this chat. Stop?`)) return;
+    const { restored } = await api(`/api/chats/${current}/stop`, { undo: true });
+    if (restored) putBack([restored]);
+    await loadChat();
   } catch (err) {
     showError(err.message);
   }

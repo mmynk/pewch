@@ -247,6 +247,22 @@ async def test_event_stream_sends_the_answer_so_far(client):
     events.close()
 
 
+async def test_stop_with_undo_gives_back_the_message(client):
+    chat_id = (await (await client.post("/api/chats", data="{}", headers=JSON)).json())["id"]
+    await client.post(f"/api/chats/{chat_id}/messages", json={"text": "HUSH hi"})
+    for _ in range(200):
+        body = await (await client.get(f"/api/chats/{chat_id}")).json()
+        if body["messages"]:
+            break
+        await asyncio.sleep(0.05)
+    bad = await client.post(f"/api/chats/{chat_id}/stop", json={"undo": "yes"})
+    assert bad.status == 400
+    resp = await client.post(f"/api/chats/{chat_id}/stop", json={"undo": True})
+    assert await resp.json() == {"stopping": True, "restored": "HUSH hi"}
+    body = await (await client.get(f"/api/chats/{chat_id}")).json()
+    assert body["messages"] == []
+
+
 SESSION = "11111111-1111-4111-8111-111111111111"
 
 

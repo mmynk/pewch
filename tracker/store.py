@@ -242,15 +242,16 @@ class Store:
         )
         return [{"id": i, "at": at, "role": role, "text": text} for i, at, role, text in rows]
 
-    def add_chat_message(self, chat_id: str, role: str, text: str) -> None:
+    def add_chat_message(self, chat_id: str, role: str, text: str) -> int:
+        """Returns the id of the new message."""
         if role not in CHAT_ROLES:
             raise ValueError(f"unknown chat role {role!r}")
         at = now()
         with self._transaction():
-            self._db.execute(
+            message_id = self._db.execute(
                 "INSERT INTO chat_messages (chat_id, at, role, text) VALUES (?, ?, ?, ?)",
                 (chat_id, at, role, text),
-            )
+            ).lastrowid
             self._db.execute(
                 "UPDATE chats SET updated_at = ?,"
                 " title = CASE WHEN title = '' AND ? = 'user' THEN ? ELSE title END"
@@ -259,6 +260,18 @@ class Store:
             )
             self._bump()
         self._notify_if(True)
+        assert message_id is not None
+        return message_id
+
+    def delete_chat_message(self, chat_id: str, message_id: int) -> bool:
+        with self._transaction():
+            gone = self._db.execute(
+                "DELETE FROM chat_messages WHERE chat_id = ? AND id = ?", (chat_id, message_id)
+            ).rowcount
+            if gone:
+                self._bump()
+        self._notify_if(bool(gone))
+        return bool(gone)
 
     def set_chat_state(self, chat_id: str, state: str, session_started: bool | None = None) -> None:
         with self._transaction():

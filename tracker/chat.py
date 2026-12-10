@@ -45,6 +45,7 @@ LAUNCH = 'd=$1; shift; "$@"; echo $? >"$d/exit"'
 """Runs Claude and records its exit code, which a runner that did not start it cannot read."""
 DRAFT_EVERY_S = 0.15
 STOP_GRACE_S = 10.0
+UNDO_WAIT_S = STOP_GRACE_S + 5
 EXIT_GRACE_S = 5.0
 NOT_LOGGED_IN = "Not logged in"
 LOGIN_HINT = (
@@ -111,6 +112,16 @@ def message_text(event: dict[str, Any]) -> str:
         return content
     blocks = content if isinstance(content, list) else []
     return "\n".join(str(b.get("text", "")) for b in blocks if b.get("type") == "text")
+
+
+def rewind_line(request_id: str, message_uuid: str) -> bytes:
+    """Asks Claude to forget the user message with this uuid and everything after it."""
+    request = {
+        "type": "control_request",
+        "request_id": request_id,
+        "request": {"subtype": "rewind_conversation", "target_message_uuid": message_uuid},
+    }
+    return (json.dumps(request) + "\n").encode()
 
 
 def interrupt_line(request_id: str) -> bytes:
@@ -238,7 +249,21 @@ class _Live:
     """One entry per message from the user that Claude has not read yet. A message sent during
     a turn keeps its text here, and goes into the chat when Claude reads it; any other entry is
     None."""
+    sent_id: int | None = None
+    """The stored id of the last message that went to Claude at once."""
+    last_user: tuple[int, str] | None = None
+    """The stored id and Claude's uuid of the user message that this turn answers."""
+    turn_output: bool = False
+    """The turn put an answer or a tool call in the chat."""
+    undo: asyncio.Future[str | None] | None = None
+    """Set while a stop takes back the last message. It gives the text to put back in the box."""
+    rewind_id: str = ""
     timers: dict[str, asyncio.TimerHandle] = field(default_factory=dict)
+
+    def settle_undo(self, text: str | None) -> None:
+        if self.undo and not self.undo.done():
+            self.undo.set_result(text)
+        self.undo, self.rewind_id = None, ""
 
     def arm(self, name: str, delay: float, callback: Callable[[], None]) -> None:
         self.disarm(name)
@@ -360,19 +385,30 @@ class ChatRunner:
                 return
             live.unread.append(None)
             self._begin_turn(live)
-        self._store.add_chat_message(chat_id, "user", text)
+        live.sent_id = self._store.add_chat_message(chat_id, "user", text)
         self._store.set_chat_state(chat_id, "running")
         self._write(live, user_line(text))
 
-    async def stop(self, chat_id: str) -> None:
+    async def stop(self, chat_id: str, undo: bool = False) -> str | None:
+        """Stops the turn. With undo, a turn that has no answer and no tool call yet also
+        forgets its user message; the result is that message's text, or None."""
         live = self._live.get(chat_id)
         if live is None or not live.busy or live.stopping:
-            return
+            return None
         live.held.clear()
         live.stopping = True
         self._requests += 1
         live.arm("stop", STOP_GRACE_S, lambda: self._kill(live))
+        if undo:
+            live.undo = asyncio.get_running_loop().create_future()
+        future = live.undo
         self._write(live, interrupt_line(f"stop-{self._requests}"))
+        if future is None:
+            return None
+        try:
+            return await asyncio.wait_for(asyncio.shield(future), UNDO_WAIT_S)
+        except TimeoutError:
+            return None
 
     async def close(self, keep: bool = True) -> None:
         """Stops following every process. With keep, Claude runs on and a later runner
@@ -584,6 +620,7 @@ class ChatRunner:
                 (live.folder / "err.log").read_bytes()[-STDERR_TAIL:].decode(errors="replace")
             )
         shutil.rmtree(live.folder, ignore_errors=True)
+        live.settle_undo(None)
         if live.busy:
             live.busy = False
             self._set_draft(chat_id, live, "")
@@ -638,21 +675,34 @@ class ChatRunner:
                         live.turn_error = block["text"]
                         log.warning("chat %s: Claude Code says: %s", chat_id, block["text"][:500])
                     role = "error" if synthetic else "assistant"
+                    live.turn_output = True
                     self._store.add_chat_message(chat_id, role, block["text"])
                     if synthetic and block["text"].startswith(NOT_LOGGED_IN):
                         self._store.add_chat_message(chat_id, "error", LOGIN_HINT)
                     self._set_draft(chat_id, live, "")
                 elif block.get("type") == "tool_use":
                     live.scheduled = live.scheduled or block.get("name") == SCHEDULE_TOOL
+                    live.turn_output = True
                     self._store.add_chat_message(chat_id, "tool", tool_line(block))
                     self._deliver_held(chat_id, live)
         elif kind == "user" and event.get("isReplay"):
+            self._claude_works(chat_id, live)
+            uuid = str(event.get("uuid") or "")
+            live.last_user = None
             if event.get("origin") or event.get("isSynthetic"):
                 if text := message_text(event):
                     self._store.add_chat_message(chat_id, "user", text)
-            elif live.unread and (text := live.unread.popleft()) is not None:
-                self._store.add_chat_message(chat_id, "user", text)
-            self._claude_works(chat_id, live)
+            elif live.unread:
+                text = live.unread.popleft()
+                stored = (
+                    live.sent_id
+                    if text is None
+                    else self._store.add_chat_message(chat_id, "user", text)
+                )
+                if stored is not None and uuid:
+                    live.last_user = (stored, uuid)
+        elif kind == "control_response":
+            self._rewound(chat_id, live, event.get("response") or {})
         elif kind == "result":
             self._finish_turn(chat_id, live, event)
 
@@ -664,6 +714,7 @@ class ChatRunner:
 
     def _begin_turn(self, live: _Live) -> None:
         live.busy, live.stopping, live.draft, live.turn_error = True, False, "", ""
+        live.turn_output, live.last_user = False, None
         live.arm("turn", self._timeout, lambda: self._give_up(live))
 
     def _finish_turn(self, chat_id: str, live: _Live, result: dict[str, Any]) -> None:
@@ -671,7 +722,10 @@ class ChatRunner:
         live.disarm("stop")
         stopped = live.stopping
         self._set_draft(chat_id, live, "")
-        if result.get("is_error"):
+        rewinding = stopped and not live.unread and self._rewind(live)
+        if not rewinding:
+            live.settle_undo(None)
+        if result.get("is_error") and not rewinding:
             text = "Stopped." if stopped else str(result.get("result") or result.get("subtype"))
             if text != live.turn_error:
                 log.warning("chat %s: turn failed: %s", chat_id, text[:500])
@@ -691,6 +745,33 @@ class ChatRunner:
         live.busy, live.stopping = False, False
         self._store.set_chat_state(chat_id, "idle")
         self._arm_idle(live)
+
+    def _rewind(self, live: _Live) -> bool:
+        """Asks Claude to forget the stopped turn's message, when the stop asked for it and
+        the turn shows nothing yet. True when the request went out."""
+        if live.undo is None:
+            return False
+        if live.turn_output or live.last_user is None:
+            live.settle_undo(None)
+            return False
+        self._requests += 1
+        live.rewind_id = f"rewind-{self._requests}"
+        self._write(live, rewind_line(live.rewind_id, live.last_user[1]))
+        return True
+
+    def _rewound(self, chat_id: str, live: _Live, response: dict[str, Any]) -> None:
+        if not live.rewind_id or response.get("request_id") != live.rewind_id:
+            return
+        answer = response.get("response") or {}
+        target, live.last_user = live.last_user, None
+        if answer.get("rewound") and target:
+            log.info("chat %s: took back the last message", chat_id)
+            self._store.delete_chat_message(chat_id, target[0])
+            live.settle_undo(str(answer.get("prefillText") or ""))
+            return
+        log.warning("chat %s: Claude did not take back the message: %s", chat_id, answer)
+        self._store.add_chat_message(chat_id, "error", "Stopped.")
+        live.settle_undo(None)
 
     def _arm_idle(self, live: _Live) -> None:
         """Ends the process after idle_s with no message, unless background work still runs."""

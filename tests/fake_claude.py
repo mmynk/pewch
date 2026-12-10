@@ -12,6 +12,8 @@ more message within 2 seconds, and answers both in the same turn.
 "BGTASK" reports one background task that ends 0.6 seconds after the answer.
 "CRON" calls the tool that schedules a prompt.
 "SUBAGENT" answers, then its background subagent runs a tool 0.3 seconds later.
+"HUSH" shows nothing until an interrupt arrives. A later rewind forgets the message, unless the
+message also holds "KEEP".
 After its input closes, the fake waits a little before it exits, as Claude does.
 """
 
@@ -60,9 +62,14 @@ def text_block(text):
     emit({"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}})
 
 
+said: dict[str, str] = {}
+
+
 def replay(message):
+    uuid = f"u{len(said) + 1}"
+    said[uuid] = message["message"]["content"]
     if "--replay-user-messages" in argv:
-        emit({**message, "isReplay": True})
+        emit({**message, "isReplay": True, "uuid": uuid})
 
 
 def wait_for_more():
@@ -91,11 +98,13 @@ def interrupted(deaf):
     return False
 
 
-def stream_until_interrupt(deaf):
+def stream_until_interrupt(deaf, hush=False):
     for _ in range(600):
-        delta("tick ")
+        if not hush:
+            delta("tick ")
         if interrupted(deaf):
-            text_block("tick tick")
+            if not hush:
+                text_block("tick tick")
             emit({"type": "result", "subtype": "error_during_execution", "is_error": True})
             return
 
@@ -116,8 +125,8 @@ def answer(turn, prompt):
         )
         emit({"type": "result", "subtype": "success", "is_error": True, "result": notice})
         return
-    if prompt in ("SLOW", "DEAF"):
-        stream_until_interrupt(deaf=prompt == "DEAF")
+    if prompt in ("SLOW", "DEAF") or prompt.startswith("HUSH"):
+        stream_until_interrupt(deaf=prompt == "DEAF", hush=prompt.startswith("HUSH"))
         return
     emit(
         {
@@ -215,6 +224,13 @@ def turn_by_itself():
 threading.Thread(target=read_stdin, daemon=True).start()
 turn = 0
 while (message := inbox.get()) is not None:
+    request = message.get("request") or {}
+    if request.get("subtype") == "rewind_conversation":
+        text = said.get(request["target_message_uuid"], "")
+        rewound = bool(text) and "KEEP" not in text
+        response = {"rewound": rewound, "prefillText": text if rewound else None}
+        reply_to = {"subtype": "success", "request_id": message["request_id"], "response": response}
+        emit({"type": "control_response", "response": reply_to})
     if message.get("type") == "user":
         turn += 1
         replay(message)

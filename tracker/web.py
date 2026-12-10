@@ -416,9 +416,14 @@ async def cancel_queued(request: web.Request) -> web.Response:
 
 
 async def stop_chat(request: web.Request) -> web.Response:
+    """With {"undo": true}, a turn that shows nothing yet also takes back its message, and
+    the reply holds the message text in "restored"."""
     chat = _chat_or_404(request)
-    await request.app[CHAT].stop(chat["id"])
-    return web.json_response({"stopping": True}, status=202)
+    body = await request.json() if request.can_read_body else {}
+    if not isinstance(body, dict) or not isinstance(body.get("undo", False), bool):
+        raise web.HTTPBadRequest(text='body must be {} or {"undo": true}')
+    restored = await request.app[CHAT].stop(chat["id"], undo=body.get("undo", False))
+    return web.json_response({"stopping": True, "restored": restored})
 
 
 async def list_sessions(request: web.Request) -> web.Response:

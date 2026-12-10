@@ -143,6 +143,43 @@ async def test_stop_interrupts_the_turn_and_keeps_the_process(runner, store):
     assert roles(store, "c1")[-1] == ("assistant", "new 2: after")
 
 
+async def test_undo_before_any_output_takes_back_the_message(runner, store):
+    store.create_chat("c1")
+    await runner.send("c1", "HUSH what is a word?")
+    await until(lambda: roles(store, "c1") == [("user", "HUSH what is a word?")], "the message")
+    assert await runner.stop("c1", undo=True) == "HUSH what is a word?"
+    assert roles(store, "c1") == []
+    await runner.send("c1", "after")
+    await finish(runner, "c1")
+    assert roles(store, "c1") == [
+        ("user", "after"),
+        ("tool", "Read /x/note.txt"),
+        ("assistant", "new 2: after"),
+    ]
+
+
+async def test_undo_after_output_keeps_the_message(runner, store):
+    store.create_chat("c1")
+    await runner.send("c1", "SLOW")
+    await until(lambda: runner.draft("c1").startswith("tick"), "the first words")
+    assert await runner.stop("c1", undo=True) is None
+    await finish(runner, "c1")
+    assert roles(store, "c1") == [
+        ("user", "SLOW"),
+        ("assistant", "tick tick"),
+        ("error", "Stopped."),
+    ]
+
+
+async def test_undo_that_claude_refuses_is_a_plain_stop(runner, store):
+    store.create_chat("c1")
+    await runner.send("c1", "HUSH KEEP")
+    await until(lambda: roles(store, "c1") == [("user", "HUSH KEEP")], "the message")
+    assert await runner.stop("c1", undo=True) is None
+    await finish(runner, "c1")
+    assert roles(store, "c1") == [("user", "HUSH KEEP"), ("error", "Stopped.")]
+
+
 async def test_a_message_during_a_turn_is_read_in_that_turn(runner, store):
     store.create_chat("c1")
     await runner.send("c1", "WAIT")
