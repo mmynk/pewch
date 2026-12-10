@@ -63,7 +63,7 @@ def _text(text: str) -> Part | None:
         return None
     if text in INTERRUPTED:
         return {"kind": "note", "text": "Interrupted"}
-    return {"kind": "text", "html": safe_html(text)}
+    return {"kind": "text", "text": text, "html": safe_html(text)}
 
 
 def _teammate(tag: str, attrs: dict[str, str], body: str) -> Part:

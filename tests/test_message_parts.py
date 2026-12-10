@@ -82,7 +82,7 @@ def test_text_around_pasted_content_keeps_its_order():
 def test_an_interrupt_is_a_note_and_other_tags_stay_text():
     assert user_parts("[Request interrupted by user]") == [{"kind": "note", "text": "Interrupted"}]
     assert user_parts("see <b>this</b>") == [
-        {"kind": "text", "html": "<p>see &lt;b&gt;this&lt;/b&gt;</p>"}
+        {"kind": "text", "text": "see <b>this</b>", "html": "<p>see &lt;b&gt;this&lt;/b&gt;</p>"}
     ]
 
 
@@ -124,7 +124,7 @@ def test_a_subagent_report_shows_the_report_without_its_frame():
 def test_attached_files_become_file_parts():
     text = "look at these\n\nAttached file: /u/c1/ab/shot.png\nAttached file: /u/c1/cd/notes.md"
     assert user_parts(text) == [
-        {"kind": "text", "html": "<p>look at these</p>"},
+        {"kind": "text", "text": "look at these", "html": "<p>look at these</p>"},
         {"kind": "file", "name": "shot.png", "path": "/u/c1/ab/shot.png"},
         {"kind": "file", "name": "notes.md", "path": "/u/c1/cd/notes.md"},
     ]
@@ -135,7 +135,11 @@ def test_attached_files_become_file_parts():
 
 def test_an_attached_line_inside_the_text_stays_text():
     assert user_parts("Attached file: /u/a.txt\nis the one") == [
-        {"kind": "text", "html": "<p>Attached file: /u/a.txt<br>\nis the one</p>"}
+        {
+            "kind": "text",
+            "text": "Attached file: /u/a.txt\nis the one",
+            "html": "<p>Attached file: /u/a.txt<br>\nis the one</p>",
+        }
     ]
 
 

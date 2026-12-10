@@ -202,7 +202,7 @@ async def test_chat_round_trip(client):
     assert [m["role"] for m in body["messages"]] == ["user", "tool", "assistant"]
     assert body["messages"][2]["html"] == "<p>new 1: hi</p>"
     assert "html" not in body["messages"][0]
-    assert body["messages"][0]["parts"] == [{"kind": "text", "html": "<p>hi</p>"}]
+    assert body["messages"][0]["parts"] == [{"kind": "text", "text": "hi", "html": "<p>hi</p>"}]
     assert body["draft"] == ""
     listed = await (await client.get("/api/chats")).json()
     assert [c["title"] for c in listed["chats"]] == ["hi"]
@@ -371,7 +371,7 @@ async def test_a_waiting_message_can_be_taken_back(client):
             "id": "q1",
             "text": "later",
             "cancellable": True,
-            "parts": [{"kind": "text", "html": "<p>later</p>"}],
+            "parts": [{"kind": "text", "text": "later", "html": "<p>later</p>"}],
         }
     ]
     resp = await client.post(f"/api/chats/{chat_id}/queue/cancel", json={"id": "q1"})

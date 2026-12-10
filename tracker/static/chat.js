@@ -225,8 +225,13 @@ function foldStates(log) {
 }
 
 function messageEl(m) {
-  if (m.parts) return keyFolds(m, partEls(m));
-  if (m.html !== undefined) return [htmlEl("div", { class: `msg ${m.role} md`, title: m.at }, m.html)];
+  if (m.parts) {
+    const els = keyFolds(m, partEls(m));
+    const text = m.parts.filter((p) => p.kind === "text").map((p) => p.text).join("\n\n");
+    const bubble = els.find((el) => el.matches(".msg.user"));
+    return bubble && text ? els.map((el) => (el === bubble ? withCopy(el, text) : el)) : els;
+  }
+  if (m.html !== undefined) return [withCopy(htmlEl("div", { class: `msg ${m.role} md`, title: m.at }, m.html), m.text, m.html)];
   return [h("div", { class: `msg ${m.role}`, title: m.at }, m.text)];
 }
 

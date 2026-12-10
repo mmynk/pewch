@@ -154,3 +154,14 @@ main { display: flex; flex-direction: column; min-height: 0; position: relative;
 .msg.user .file { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; margin-top: 8px; padding: 4px 10px 4px 4px; border-radius: 9px; background: var(--surface); border: 1px solid var(--line); font-size: 13px; --c: var(--k-file); }
 .msg.user .file:first-child { margin-top: 0; }
 .msg.user .file .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Copy button: a small chip on the bottom edge of a message, shown on hover. */
+.say { position: relative; display: flex; flex-direction: column; }
+.say.user { align-items: flex-end; }
+.msg-actions { position: absolute; bottom: -12px; right: 12px; opacity: 0; transition: opacity .15s; user-select: none; }
+.say:hover .msg-actions, .msg-actions:focus-within { opacity: 1; }
+@media (hover: none) { .msg-actions { opacity: 1; } }
+.msg-actions .copy { display: grid; place-items: center; width: 26px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--mute); cursor: pointer; box-shadow: var(--shadow); }
+.msg-actions .copy:hover { color: var(--ink); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.msg-actions .copy.done { color: var(--accent); }
+.msg-actions .ic, .msg-actions svg { width: 14px; height: 14px; }
