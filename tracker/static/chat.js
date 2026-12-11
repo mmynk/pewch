@@ -143,6 +143,10 @@ const loadList = oneAtATime(async () => {
   if (!current) showFolder(nextFolder(), false);
   document.getElementById("chats").replaceChildren(...body.chats.map((c) =>
     h("li", { class: c.id === current ? "on" : "", onclick: () => open(c.id) },
+      h("button", {
+        type: "button", class: "del", title: "Delete chat", "aria-label": `Delete ${c.title}`,
+        onclick: (e) => { e.stopPropagation(); deleteChat(c); },
+      }, icon("trash")),
       h("div", { class: "title" }, c.title),
       h("div", { class: "when" },
         c.running ? h("span", { class: "busy" }, "working · ") : null,
@@ -374,7 +378,6 @@ function showFolder(cwd, fixed) {
   button.textContent = current ? `Claude reads in ${cwd}` : `New chats read in ${cwd}`;
   button.classList.toggle("fixed", fixed);
   button.title = fixed ? "A started session stays in the folder where it began" : "Change the folder";
-  document.getElementById("delete").hidden = !current;
 }
 
 function editFolder(on) {
@@ -410,23 +413,20 @@ document.getElementById("cwd-form").addEventListener("submit", async (e) => {
   }
 });
 
-document.getElementById("delete").addEventListener("click", async () => {
-  if (!current) return;
-  const work = running() || background.length ? " Claude stops, with its background work." : "";
-  if (!confirm(`Delete this chat? Its messages and attached files go.${work} Claude keeps its own session file, so the session still shows under Sessions.`)) return;
+async function deleteChat(c) {
+  const work = c.running || c.tasks.length ? " Claude stops, with its background work." : "";
+  if (!confirm(`Delete "${c.title}"? Its messages and attached files go.${work} Claude keeps its own session file, so the session still shows under Sessions.`)) return;
   try {
-    await api(`/api/chats/${current}/delete`, {});
-    current = null;
-    document.getElementById("stop").hidden = true;
-    history.replaceState(null, "", location.pathname);
+    await api(`/api/chats/${c.id}/delete`, {});
+    if (c.id === current) {
+      current = null;
+      document.getElementById("stop").hidden = true;
+      history.replaceState(null, "", location.pathname);
+    }
     await refresh();
   } catch (err) {
     showError(err.message);
   }
-});
-
-function running() {
-  return document.getElementById("stop").hidden === false;
 }
 
 document.getElementById("new").addEventListener("click", async () => {

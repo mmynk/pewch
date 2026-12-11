@@ -138,7 +138,7 @@ that has no message yet. A started session stays in its folder, because Claude f
 only in the folder where it began. A new chat works in the folder of the chat that was open
 last.
 
-"Delete chat" removes the chat, its messages and its attached files, and ends its Claude process
+The bin icon on a chat in the sidebar removes the chat, its messages and its attached files, and ends its Claude process
 with any background work. Claude keeps its own session file, so the session still shows under
 "Sessions on this desktop".
 
