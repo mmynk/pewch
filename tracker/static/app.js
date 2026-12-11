@@ -197,12 +197,12 @@ async function refresh() {
 
 function listen() {
   const live = document.getElementById("live");
-  const events = new EventSource("/api/events");
-  reloadOnRestart(events);
-  events.addEventListener("open", () => live.classList.add("on"));
-  events.addEventListener("error", () => live.classList.remove("on"));
-  events.addEventListener("version", (e) => {
-    if (!data || Number(e.data) !== data.version) load();
+  liveEvents({
+    open: () => live.classList.add("on"),
+    error: () => live.classList.remove("on"),
+    version: (e) => {
+      if (!data || Number(e.data) !== data.version) load();
+    },
   });
 }
 

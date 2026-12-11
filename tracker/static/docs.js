@@ -118,4 +118,4 @@ fetch("/api/docs").then((r) => r.json()).then((body) => {
   banner.textContent = String(err);
 });
 
-reloadOnRestart(new EventSource("/api/events"));
+liveEvents({});

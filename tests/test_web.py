@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from conftest import FAKE_CLAUDE, FakeSource, review
 
+from tracker import web as web_mod
 from tracker.chat import ChatRunner
 from tracker.plugins import Plugin
 from tracker.reviews import Reviews
@@ -228,6 +229,14 @@ async def test_chat_page_forbids_inline_scripts(client):
     csp = resp.headers["Content-Security-Policy"]
     assert "default-src 'self'" in csp
     assert "unsafe-inline" not in csp
+
+
+async def test_a_quiet_event_stream_sends_ping_events(client, monkeypatch):
+    monkeypatch.setattr(web_mod, "HEARTBEAT_S", 0.05)
+    events = await client.get("/api/events")
+    lines = [await asyncio.wait_for(events.content.readline(), 5) for _ in range(9)]
+    events.close()
+    assert lines[6:9] == [b"event: ping\n", b"data: 1\n", b"\n"]
 
 
 async def test_event_stream_sends_the_answer_so_far(client):

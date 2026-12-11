@@ -452,16 +452,16 @@ async function cancel() {
 
 document.getElementById("stop").addEventListener("click", cancel);
 
-const events = new EventSource("/api/events");
-reloadOnRestart(events);
-events.addEventListener("version", refresh);
-events.addEventListener("open", refresh); // events sent while the stream was down are lost
-events.addEventListener("live", (e) => {
-  if (JSON.parse(e.data).chat === current) loadChat();
-});
-events.addEventListener("draft", (e) => {
-  const { chat, text } = JSON.parse(e.data);
-  if (chat === current) showDraft(text);
+liveEvents({
+  version: refresh,
+  open: refresh, // events sent while the stream was down are lost
+  live: (e) => {
+    if (JSON.parse(e.data).chat === current) loadChat();
+  },
+  draft: (e) => {
+    const { chat, text } = JSON.parse(e.data);
+    if (chat === current) showDraft(text);
+  },
 });
 refresh();
 loadSessions();

@@ -38,11 +38,40 @@ function shortDate(iso) {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-// The server sends a new boot id after each restart. A changed id means new code, so reload.
-function reloadOnRestart(events) {
+// The server's event stream, with a listener per event name. The server sends "ping" every
+// 25 seconds, so a stream with no event for a minute is dead even when the browser still
+// holds it open, as after sleep or a dropped tunnel. Then the page opens a new stream, and
+// each new stream fires "open". A changed boot id means new server code, so the page reloads.
+const STALE_MS = 60000;
+
+function liveEvents(listeners) {
+  let source = null;
+  let last = 0;
   let boot = null;
-  events.addEventListener("boot", (e) => {
-    if (boot !== null && e.data !== boot) location.reload();
-    boot = e.data;
-  });
+  const seen = () => { last = Date.now(); };
+  const connect = () => {
+    if (source) source.close();
+    seen();
+    source = new EventSource("/api/events");
+    source.addEventListener("ping", seen);
+    source.addEventListener("boot", (e) => {
+      seen();
+      if (boot !== null && e.data !== boot) location.reload();
+      boot = e.data;
+    });
+    for (const [name, listener] of Object.entries(listeners)) {
+      source.addEventListener(name, (e) => {
+        seen();
+        listener(e);
+      });
+    }
+  };
+  const check = () => {
+    if (Date.now() - last > STALE_MS || source.readyState === EventSource.CLOSED) connect();
+  };
+  setInterval(check, 15000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
+  window.addEventListener("focus", check);
+  window.addEventListener("online", connect);
+  connect();
 }

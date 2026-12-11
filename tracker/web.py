@@ -218,7 +218,7 @@ async def get_events(request: web.Request) -> web.StreamResponse:
             try:
                 item = await asyncio.wait_for(queue.get(), HEARTBEAT_S)
             except TimeoutError:
-                await response.write(b": heartbeat\n\n")
+                await response.write(b"event: ping\ndata: 1\n\n")
                 continue
             if item is None:
                 break
