@@ -211,6 +211,27 @@ class Store:
             self._bump()
         self._notify_if(True)
 
+    def set_chat_cwd(self, chat_id: str, cwd: str) -> bool:
+        """Moves a chat to another folder. False once its session has started, or for a branch,
+        because Claude finds a session only in the folder where it began."""
+        with self._transaction():
+            moved = self._db.execute(
+                "UPDATE chats SET cwd = ? WHERE id = ? AND session_started = 0"
+                " AND fork_from IS NULL",
+                (cwd, chat_id),
+            ).rowcount
+            if moved:
+                self._bump()
+        self._notify_if(bool(moved))
+        return bool(moved)
+
+    def delete_chat(self, chat_id: str) -> None:
+        with self._transaction():
+            self._db.execute("DELETE FROM chat_messages WHERE chat_id = ?", (chat_id,))
+            self._db.execute("DELETE FROM chats WHERE id = ?", (chat_id,))
+            self._bump()
+        self._notify_if(True)
+
     def replace_chat_messages(self, chat_id: str, messages: Iterable[tuple[str, str]]) -> None:
         rows = [(chat_id, now(), role, text) for role, text in messages]
         if any(role not in CHAT_ROLES for _, _, role, _ in rows):

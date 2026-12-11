@@ -13,7 +13,7 @@ from tracker.reviews import Reviews
 from tracker.sessions import Sessions
 from tracker.sync import Syncer
 from tracker.uploads import Uploads
-from tracker.web import HUB, create_app
+from tracker.web import CHAT, HUB, create_app
 
 ROW = {"id": "a", "name": "A", "reviews": ["PR-1"], "decision": "Ship on Friday?"}
 JSON = {"Content-Type": "application/json"}
@@ -454,3 +454,63 @@ async def test_an_upload_needs_base64_and_a_size_limit(client, monkeypatch):
     resp = await _attach(client, chat_id, "a", b"four")
     assert (resp.status, await resp.text()) == (400, "a file can have at most 0 MB")
     assert (await _attach(client, "nope", "a", b"a")).status == 404
+
+
+async def _until_idle(client, chat_id):
+    for _ in range(200):
+        body = await (await client.get(f"/api/chats/{chat_id}")).json()
+        if not body["chat"]["running"] and body["messages"]:
+            return body
+        await asyncio.sleep(0.05)
+    raise AssertionError("the chat did not go idle")
+
+
+async def test_a_new_chat_runs_in_the_folder_it_names(client, tmp_path):
+    folder = tmp_path / "work"
+    folder.mkdir()
+    resp = await client.post("/api/chats", json={"cwd": str(folder)})
+    chat_id = (await resp.json())["id"]
+    await client.post(f"/api/chats/{chat_id}/messages", json={"text": "WHERE"})
+    body = await _until_idle(client, chat_id)
+    assert body["messages"][-1]["text"] == f"new 1: {folder}"
+    listed = await (await client.get("/api/chats")).json()
+    assert listed["workspaces"] == [str(folder), str(tmp_path)]
+
+
+@pytest.mark.parametrize(
+    ("cwd", "error"),
+    [("relative/dir", "give an absolute path"), ("/no/such/dir", "no such folder"), (7, "cwd")],
+)
+async def test_a_bad_folder_is_refused(client, cwd, error):
+    resp = await client.post("/api/chats", json={"cwd": cwd})
+    assert (resp.status, error in await resp.text()) == (400, True)
+
+
+async def test_the_folder_changes_only_before_the_session_starts(client, tmp_path):
+    folder = tmp_path / "other"
+    folder.mkdir()
+    chat_id = (await (await client.post("/api/chats", json={})).json())["id"]
+    resp = await client.post(f"/api/chats/{chat_id}/cwd", json={"cwd": str(folder)})
+    assert await resp.json() == {"cwd": str(folder)}
+    await client.post(f"/api/chats/{chat_id}/messages", json={"text": "WHERE"})
+    body = await _until_idle(client, chat_id)
+    assert body["messages"][-1]["text"] == f"new 1: {folder}"
+    resp = await client.post(f"/api/chats/{chat_id}/cwd", json={"cwd": str(tmp_path)})
+    assert resp.status == 409
+
+
+async def test_delete_ends_claude_and_removes_the_chat_and_its_files(client, store, tmp_path):
+    chat_id = (await (await client.post("/api/chats", json={})).json())["id"]
+    data = base64.b64encode(b"x").decode()
+    await client.post(f"/api/chats/{chat_id}/files", json={"name": "a.txt", "data": data})
+    await client.post(f"/api/chats/{chat_id}/messages", json={"text": "SLOW"})
+    for _ in range(200):
+        if (await (await client.get(f"/api/chats/{chat_id}")).json())["chat"]["running"]:
+            break
+        await asyncio.sleep(0.05)
+    resp = await client.post(f"/api/chats/{chat_id}/delete", json={})
+    assert await resp.json() == {"deleted": chat_id}
+    assert not client.app[CHAT].owns(chat_id)
+    assert (await client.get(f"/api/chats/{chat_id}")).status == 404
+    assert store.chat_messages(chat_id) == []
+    assert not (tmp_path / "uploads" / chat_id).exists()

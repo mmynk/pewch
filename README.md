@@ -133,6 +133,15 @@ session (`--resume`). A process with a background task, a background agent or a 
 prompt does not end, because those run only inside it. At most 4 processes run at a time. A new
 chat ends the oldest idle process with no such work. When there is none, the chat refuses to start.
 
+The folder at the top right is where Claude works. Click it to pick another folder for a chat
+that has no message yet. A started session stays in its folder, because Claude finds a session
+only in the folder where it began. A new chat works in the folder of the chat that was open
+last.
+
+"Delete chat" removes the chat, its messages and its attached files, and ends its Claude process
+with any background work. Claude keeps its own session file, so the session still shows under
+"Sessions on this desktop".
+
 A file attached to a message goes to `uploads/<chat>/` next to the database, open to your user
 only, at most 20 MB each. The message ends with one `Attached file: <path>` line for each file,
 and Claude reads the file from that path. The tracker never deletes these files.

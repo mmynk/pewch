@@ -389,6 +389,20 @@ class ChatRunner:
         self._store.set_chat_state(chat_id, "running")
         self._write(live, user_line(text))
 
+    async def end(self, chat_id: str) -> None:
+        """Ends the chat's process, with its turn and background work, and waits for it."""
+        live = self._live.get(chat_id)
+        if live is None:
+            return
+        live.held.clear()
+        self._retire(live)
+        if live.reader:
+            try:
+                await asyncio.wait_for(asyncio.shield(live.reader), STOP_GRACE_S)
+            except TimeoutError:
+                self._kill(live)
+                await live.reader
+
     async def stop(self, chat_id: str, undo: bool = False) -> str | None:
         """Stops the turn. With undo, a turn that has no answer and no tool call yet also
         forgets its user message; the result is that message's text, or None."""

@@ -37,7 +37,7 @@ function unattach(id) {
 }
 
 async function attach(files) {
-  if (!current) await open((await api("/api/chats", {})).id);
+  if (!current) await open(await newChat());
   for (const file of files) {
     const item = { id: ++attachSeq, chat: current, name: file.name || "pasted.png", size: file.size, done: false };
     if (file.size > MAX_FILE_BYTES) {

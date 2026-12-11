@@ -29,6 +29,7 @@ from .view import task_rows
 STATIC = Path(__file__).parent / "static"
 LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]", "::1"})
 HEARTBEAT_S = 25.0
+MAX_WORKSPACES = 10
 MAX_TASKS_PER_IMPORT = 500
 PAGE_CSP = (
     "default-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; "
@@ -328,13 +329,56 @@ def _chat_view(request: web.Request, chat: dict[str, Any]) -> dict[str, Any]:
 
 async def list_chats(request: web.Request) -> web.Response:
     chats = [_chat_view(request, c) for c in request.app[STORE].chats()]
-    return web.json_response({"cwd": str(request.app[CHAT].cwd), "chats": chats})
+    default = str(request.app[CHAT].cwd)
+    workspaces = list(dict.fromkeys([*(c["cwd"] for c in chats), default]))[:MAX_WORKSPACES]
+    return web.json_response({"cwd": default, "chats": chats, "workspaces": workspaces})
+
+
+async def _json_object(request: web.Request) -> dict[str, Any]:
+    try:
+        body = await request.json() if request.can_read_body else {}
+    except ValueError:
+        raise web.HTTPBadRequest(text="body is not JSON") from None
+    if not isinstance(body, dict):
+        raise web.HTTPBadRequest(text="body must be a JSON object")
+    return body
+
+
+def _workspace(value: Any) -> str:
+    """A folder for Claude to work in: an absolute path, or one that starts with ~."""
+    if not isinstance(value, str) or not value.strip():
+        raise web.HTTPBadRequest(text="cwd must be a folder path")
+    path = Path(value.strip()).expanduser()
+    if not path.is_absolute():
+        raise web.HTTPBadRequest(text=f"{value}: give an absolute path")
+    if not path.is_dir():
+        raise web.HTTPBadRequest(text=f"{value}: no such folder")
+    return str(path)
 
 
 async def create_chat(request: web.Request) -> web.Response:
+    body = await _json_object(request)
+    cwd = _workspace(body["cwd"]) if body.get("cwd") is not None else None
     chat_id = str(uuid.uuid4())
-    request.app[STORE].create_chat(chat_id)
+    request.app[STORE].create_chat(chat_id, cwd=cwd)
     return web.json_response({"id": chat_id}, status=201)
+
+
+async def set_chat_cwd(request: web.Request) -> web.Response:
+    chat = _chat_or_404(request)
+    cwd = _workspace((await _json_object(request)).get("cwd"))
+    if not request.app[STORE].set_chat_cwd(chat["id"], cwd):
+        raise web.HTTPConflict(text="a started session stays in the folder where it began")
+    return web.json_response({"cwd": cwd})
+
+
+async def delete_chat(request: web.Request) -> web.Response:
+    """Removes the chat, its messages and its attached files. Claude's own session file stays."""
+    chat = _chat_or_404(request)
+    await request.app[CHAT].end(chat["id"])
+    request.app[STORE].delete_chat(chat["id"])
+    request.app[UPLOADS].remove(chat["id"])
+    return web.json_response({"deleted": chat["id"]})
 
 
 def _chat_or_404(request: web.Request) -> dict[str, Any]:
@@ -524,6 +568,8 @@ def create_app(
     app.router.add_post("/api/chats/{chat_id}/messages", post_chat_message)
     app.router.add_post("/api/chats/{chat_id}/files", post_chat_file)
     app.router.add_post("/api/chats/{chat_id}/stop", stop_chat)
+    app.router.add_post("/api/chats/{chat_id}/cwd", set_chat_cwd)
+    app.router.add_post("/api/chats/{chat_id}/delete", delete_chat)
     app.router.add_post("/api/chats/{chat_id}/queue/cancel", cancel_queued)
     app.router.add_get("/api/sessions", list_sessions)
     app.router.add_post("/api/sessions/{session_id}/continue", continue_session)

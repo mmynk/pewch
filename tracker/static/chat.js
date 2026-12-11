@@ -6,6 +6,9 @@ let sent = [];
 let recall = { index: -1, draft: "" };
 let held = [];
 let background = []; // the current chat's background tasks and agents
+let folder = { cwd: "", fixed: false }; // the folder the header shows, and whether it can change
+let recentFolders = { latest: "", fallback: "" };
+const LAST_FOLDER = "chat.folder";
 
 function showError(text) {
   const banner = document.getElementById("banner");
@@ -135,7 +138,9 @@ function oneAtATime(fn) {
 const loadList = oneAtATime(async () => {
   const body = await api("/api/chats");
   trackTurns(body.chats);
-  if (!current) document.getElementById("cwd").textContent = `New chats read in ${body.cwd}`;
+  recentFolders = { latest: body.workspaces[0] || body.cwd, fallback: body.cwd };
+  document.getElementById("workspaces").replaceChildren(...body.workspaces.map((w) => h("option", { value: w })));
+  if (!current) showFolder(nextFolder(), false);
   document.getElementById("chats").replaceChildren(...body.chats.map((c) =>
     h("li", { class: c.id === current ? "on" : "", onclick: () => open(c.id) },
       h("div", { class: "title" }, c.title),
@@ -282,7 +287,8 @@ const loadChat = oneAtATime(async () => {
   const body = await api(`/api/chats/${id}`);
   if (id !== current) return;
   const running = body.chat.running;
-  document.getElementById("cwd").textContent = `Claude reads in ${body.chat.cwd}`;
+  showFolder(body.chat.cwd, body.chat.session_started || Boolean(body.chat.fork_from));
+  localStorage.setItem(LAST_FOLDER, body.chat.cwd);
   const atBottom = nearBottom(log);
   const folds = foldStates(log);
   const top = log.scrollTop;
@@ -345,8 +351,86 @@ async function refresh() {
   }
 }
 
+// A new chat works in the folder of the chat that was open last.
+function nextFolder() {
+  return localStorage.getItem(LAST_FOLDER) || recentFolders.latest || recentFolders.fallback;
+}
+
+// Creates a chat in the folder, or in the default folder when that one is gone.
+async function newChat(cwd = nextFolder()) {
+  try {
+    return (await api("/api/chats", cwd ? { cwd } : {})).id;
+  } catch (err) {
+    if (!cwd) throw err;
+    localStorage.removeItem(LAST_FOLDER);
+    showError(`${err.message}. The chat uses the default folder.`);
+    return (await api("/api/chats", {})).id;
+  }
+}
+
+function showFolder(cwd, fixed) {
+  folder = { cwd, fixed };
+  const button = document.getElementById("cwd");
+  button.textContent = current ? `Claude reads in ${cwd}` : `New chats read in ${cwd}`;
+  button.classList.toggle("fixed", fixed);
+  button.title = fixed ? "A started session stays in the folder where it began" : "Change the folder";
+  document.getElementById("delete").hidden = !current;
+}
+
+function editFolder(on) {
+  const form = document.getElementById("cwd-form");
+  form.hidden = !on;
+  document.getElementById("cwd").hidden = on;
+  if (!on) return;
+  const input = document.getElementById("cwd-input");
+  input.value = folder.cwd;
+  input.focus();
+  input.select();
+}
+
+document.getElementById("cwd").addEventListener("click", () => {
+  if (!folder.fixed) editFolder(true);
+});
+document.getElementById("cwd-cancel").addEventListener("click", () => editFolder(false));
+document.getElementById("cwd-input").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") editFolder(false);
+});
+document.getElementById("cwd-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const cwd = document.getElementById("cwd-input").value.trim();
+  try {
+    if (current) await api(`/api/chats/${current}/cwd`, { cwd });
+    else current = (await api("/api/chats", { cwd })).id;
+    localStorage.setItem(LAST_FOLDER, cwd);
+    editFolder(false);
+    showError("");
+    await open(current);
+  } catch (err) {
+    showError(err.message);
+  }
+});
+
+document.getElementById("delete").addEventListener("click", async () => {
+  if (!current) return;
+  const work = running() || background.length ? " Claude stops, with its background work." : "";
+  if (!confirm(`Delete this chat? Its messages and attached files go.${work} Claude keeps its own session file, so the session still shows under Sessions.`)) return;
+  try {
+    await api(`/api/chats/${current}/delete`, {});
+    current = null;
+    document.getElementById("stop").hidden = true;
+    history.replaceState(null, "", location.pathname);
+    await refresh();
+  } catch (err) {
+    showError(err.message);
+  }
+});
+
+function running() {
+  return document.getElementById("stop").hidden === false;
+}
+
 document.getElementById("new").addEventListener("click", async () => {
-  const { id } = await api("/api/chats", {});
+  const id = await newChat();
   await open(id);
 });
 
@@ -356,7 +440,7 @@ document.getElementById("composer").addEventListener("submit", async (e) => {
   const text = box.value.trim();
   if (!text && !hasAttached()) return;
   try {
-    if (!current) current = (await api("/api/chats", {})).id;
+    if (!current) current = await newChat();
     const files = await attachedPaths();
     await api(`/api/chats/${current}/messages`, { text, files });
     box.value = "";

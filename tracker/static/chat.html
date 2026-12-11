@@ -13,7 +13,16 @@
   <h1>Tracker</h1>
   <nav class="tabs"><a href="/">Tasks</a><a href="/docs">Docs</a><a class="on" href="/chat">Chat</a></nav>
   <span class="grow"></span>
-  <span id="cwd" class="sync"></span>
+  <span class="where">
+    <button id="cwd" class="folder" type="button"></button>
+    <form id="cwd-form" class="cwd-form" hidden>
+      <input id="cwd-input" list="workspaces" spellcheck="false" autocomplete="off" aria-label="Folder for Claude">
+      <datalist id="workspaces"></datalist>
+      <button class="primary small" type="submit">Use</button>
+      <button id="cwd-cancel" class="small" type="button">Cancel</button>
+    </form>
+    <button id="delete" class="link small danger" type="button" hidden>Delete chat</button>
+  </span>
 </header>
 <div id="banner" class="banner" hidden></div>
 <div class="chat">

@@ -165,3 +165,16 @@ main { display: flex; flex-direction: column; min-height: 0; position: relative;
 .msg-actions .copy:hover { color: var(--ink); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
 .msg-actions .copy.done { color: var(--accent); }
 .msg-actions .ic, .msg-actions svg { width: 14px; height: 14px; }
+
+/* The folder Claude works in, and the chat's own actions, at the right of the header. */
+.where { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.folder { border: 0; background: none; padding: 2px 4px; border-radius: 6px; font: 12px var(--ui); color: var(--mute); cursor: pointer; max-width: 46vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder:hover { color: var(--ink); background: var(--code-bg); }
+.folder.fixed { cursor: default; }
+.folder.fixed:hover { color: var(--mute); background: none; }
+.cwd-form { display: flex; align-items: center; gap: 6px; }
+.cwd-form input { width: min(420px, 40vw); font: 12px var(--mono); padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--raised); color: var(--ink); }
+.danger { color: var(--bad); }
+.where .small { font-size: 12px; padding: 4px 10px; }
+.where .link { border: 0; background: none; padding: 2px 4px; cursor: pointer; }
+.where .link:hover { text-decoration: underline; }

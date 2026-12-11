@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import uuid
 from pathlib import Path
 
@@ -45,6 +46,9 @@ class Uploads:
         with os.fdopen(fd, "wb") as out:
             out.write(data)
         return path
+
+    def remove(self, chat_id: str) -> None:
+        shutil.rmtree(self._folder(chat_id), ignore_errors=True)
 
     def owns(self, chat_id: str, path: str) -> bool:
         """True when the path is a file that this chat attached."""
