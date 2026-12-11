@@ -360,15 +360,13 @@ function nextFolder() {
   return localStorage.getItem(LAST_FOLDER) || recentFolders.latest || recentFolders.fallback;
 }
 
-// Creates a chat in the folder, or in the default folder when that one is gone.
+// A refused folder is forgotten, so the next try uses the latest or the default folder.
 async function newChat(cwd = nextFolder()) {
   try {
     return (await api("/api/chats", cwd ? { cwd } : {})).id;
   } catch (err) {
-    if (!cwd) throw err;
     localStorage.removeItem(LAST_FOLDER);
-    showError(`${err.message}. The chat uses the default folder.`);
-    return (await api("/api/chats", {})).id;
+    throw err;
   }
 }
 
@@ -430,8 +428,11 @@ async function deleteChat(c) {
 }
 
 document.getElementById("new").addEventListener("click", async () => {
-  const id = await newChat();
-  await open(id);
+  try {
+    await open(await newChat());
+  } catch (err) {
+    showError(err.message);
+  }
 });
 
 document.getElementById("composer").addEventListener("submit", async (e) => {

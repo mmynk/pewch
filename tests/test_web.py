@@ -465,16 +465,21 @@ async def _until_idle(client, chat_id):
     raise AssertionError("the chat did not go idle")
 
 
-async def test_a_new_chat_runs_in_the_folder_it_names(client, tmp_path):
-    folder = tmp_path / "work"
-    folder.mkdir()
-    resp = await client.post("/api/chats", json={"cwd": str(folder)})
-    chat_id = (await resp.json())["id"]
+async def test_the_folder_is_set_and_changed_only_before_the_session_starts(client, tmp_path):
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    chat_id = (await (await client.post("/api/chats", json={"cwd": str(first)})).json())["id"]
+    assert (await (await client.get(f"/api/chats/{chat_id}")).json())["chat"]["cwd"] == str(first)
+    resp = await client.post(f"/api/chats/{chat_id}/cwd", json={"cwd": str(second)})
+    assert await resp.json() == {"cwd": str(second)}
     await client.post(f"/api/chats/{chat_id}/messages", json={"text": "WHERE"})
     body = await _until_idle(client, chat_id)
-    assert body["messages"][-1]["text"] == f"new 1: {folder}"
+    assert body["messages"][-1]["text"] == f"new 1: {second}"
+    resp = await client.post(f"/api/chats/{chat_id}/cwd", json={"cwd": str(first)})
+    assert resp.status == 409
     listed = await (await client.get("/api/chats")).json()
-    assert listed["workspaces"] == [str(folder), str(tmp_path)]
+    assert listed["workspaces"] == [str(second), str(tmp_path)]
 
 
 @pytest.mark.parametrize(
@@ -484,19 +489,6 @@ async def test_a_new_chat_runs_in_the_folder_it_names(client, tmp_path):
 async def test_a_bad_folder_is_refused(client, cwd, error):
     resp = await client.post("/api/chats", json={"cwd": cwd})
     assert (resp.status, error in await resp.text()) == (400, True)
-
-
-async def test_the_folder_changes_only_before_the_session_starts(client, tmp_path):
-    folder = tmp_path / "other"
-    folder.mkdir()
-    chat_id = (await (await client.post("/api/chats", json={})).json())["id"]
-    resp = await client.post(f"/api/chats/{chat_id}/cwd", json={"cwd": str(folder)})
-    assert await resp.json() == {"cwd": str(folder)}
-    await client.post(f"/api/chats/{chat_id}/messages", json={"text": "WHERE"})
-    body = await _until_idle(client, chat_id)
-    assert body["messages"][-1]["text"] == f"new 1: {folder}"
-    resp = await client.post(f"/api/chats/{chat_id}/cwd", json={"cwd": str(tmp_path)})
-    assert resp.status == 409
 
 
 async def test_delete_ends_claude_and_removes_the_chat_and_its_files(client, store, tmp_path):
