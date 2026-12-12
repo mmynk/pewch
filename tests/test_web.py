@@ -506,3 +506,23 @@ async def test_delete_ends_claude_and_removes_the_chat_and_its_files(client, sto
     assert (await client.get(f"/api/chats/{chat_id}")).status == 404
     assert store.chat_messages(chat_id) == []
     assert not (tmp_path / "uploads" / chat_id).exists()
+
+
+async def test_a_chat_loads_in_pages(client, store, monkeypatch):
+    monkeypatch.setattr(web_mod, "PAGE", 2)
+    store.create_chat("c1")
+    ids = [store.add_chat_message("c1", "user", f"m{n}") for n in range(1, 6)]
+
+    async def page(query=""):
+        body = await (await client.get(f"/api/chats/c1{query}")).json()
+        texts = [m["text"] for m in body["messages"]]
+        return texts, body.get("more"), body.get("reset"), body["chat"]["revision"]
+
+    assert await page() == (["m4", "m5"], True, None, 0)
+    assert await page(f"?before={ids[3]}") == (["m2", "m3"], True, None, 0)
+    assert await page(f"?before={ids[1]}") == (["m1"], False, None, 0)
+    assert await page(f"?after={ids[3]}") == (["m5"], None, None, 0)
+    assert await page(f"?after={ids[0]}") == (["m4", "m5"], True, True, 0)
+    store.delete_chat_message("c1", ids[4])
+    assert await page(f"?after={ids[3]}") == ([], None, None, 1)
+    assert (await client.get("/api/chats/c1?before=x")).status == 400

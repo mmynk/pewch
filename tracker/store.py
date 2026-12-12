@@ -46,7 +46,8 @@ CREATE TABLE IF NOT EXISTS chats (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     cwd TEXT,
-    fork_from TEXT
+    fork_from TEXT,
+    revision INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS chat_messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -58,7 +59,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 """
 
 CHAT_ROLES = ("user", "assistant", "tool", "error")
-CHAT_COLUMNS = "id, title, session_started, state, created_at, updated_at, cwd, fork_from"
+CHAT_COLUMNS = "id, title, session_started, state, created_at, updated_at, cwd, fork_from, revision"
 
 
 def now() -> str:
@@ -88,7 +89,10 @@ class Store:
         self._db = sqlite3.connect(str(path), isolation_level=None)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
-        self._add_columns("chats", {"cwd": "TEXT", "fork_from": "TEXT"})
+        self._add_columns(
+            "chats",
+            {"cwd": "TEXT", "fork_from": "TEXT", "revision": "INTEGER NOT NULL DEFAULT 0"},
+        )
         self._listeners: list[Callable[[int], None]] = []
 
     def close(self) -> None:
@@ -242,6 +246,7 @@ class Store:
                 "INSERT INTO chat_messages (chat_id, at, role, text) VALUES (?, ?, ?, ?)", rows
             )
             self._db.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (now(), chat_id))
+            self._revise(chat_id)
             self._bump()
         self._notify_if(True)
 
@@ -256,12 +261,32 @@ class Store:
         ).fetchone()
         return _chat(row) if row else None
 
-    def chat_messages(self, chat_id: str) -> list[dict[str, Any]]:
+    def chat_messages(
+        self,
+        chat_id: str,
+        before: int | None = None,
+        after: int | None = None,
+        limit: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """Messages in order. With a limit, the newest that many, older than before and newer
+        than after."""
+        where, args = "chat_id = ?", [chat_id]
+        if before is not None:
+            where, args = where + " AND id < ?", [*args, before]
+        if after is not None:
+            where, args = where + " AND id > ?", [*args, after]
         rows = self._db.execute(
-            "SELECT id, at, role, text FROM chat_messages WHERE chat_id = ? ORDER BY id",
-            (chat_id,),
-        )
-        return [{"id": i, "at": at, "role": role, "text": text} for i, at, role, text in rows]
+            f"SELECT id, at, role, text FROM chat_messages WHERE {where} ORDER BY id DESC LIMIT ?",
+            (*args, -1 if limit is None else limit),
+        ).fetchall()
+        return [{"id": i, "at": at, "role": role, "text": text} for i, at, role, text in rows[::-1]]
+
+    def has_older_messages(self, chat_id: str, message_id: int) -> bool:
+        row = self._db.execute(
+            "SELECT 1 FROM chat_messages WHERE chat_id = ? AND id < ? LIMIT 1",
+            (chat_id, message_id),
+        ).fetchone()
+        return row is not None
 
     def add_chat_message(self, chat_id: str, role: str, text: str) -> int:
         """Returns the id of the new message."""
@@ -290,6 +315,7 @@ class Store:
                 "DELETE FROM chat_messages WHERE chat_id = ? AND id = ?", (chat_id, message_id)
             ).rowcount
             if gone:
+                self._revise(chat_id)
                 self._bump()
         self._notify_if(bool(gone))
         return bool(gone)
@@ -322,6 +348,10 @@ class Store:
             " ON CONFLICT (key) DO UPDATE SET value = CAST(value AS INTEGER) + 1"
         )
 
+    def _revise(self, chat_id: str) -> None:
+        """Marks a change to messages that a page already shows, so it loads them again."""
+        self._db.execute("UPDATE chats SET revision = revision + 1 WHERE id = ?", (chat_id,))
+
     def _notify_if(self, changed: Any) -> None:
         if changed:
             version = self.version
@@ -344,7 +374,7 @@ class _Transaction:
 
 
 def _chat(row: tuple[Any, ...]) -> dict[str, Any]:
-    chat_id, title, started, state, created_at, updated_at, cwd, fork_from = row
+    chat_id, title, started, state, created_at, updated_at, cwd, fork_from, revision = row
     return {
         "id": chat_id,
         "title": title or "New chat",
@@ -354,6 +384,7 @@ def _chat(row: tuple[Any, ...]) -> dict[str, Any]:
         "updated_at": updated_at,
         "cwd": cwd,
         "fork_from": fork_from,
+        "revision": revision,
     }
 
 

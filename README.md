@@ -161,7 +161,11 @@ or another chat is open. A turn that ends with an error or a blocked action says
 you". A click on the notice opens the chat. The page must be open, and the browser treats only
 `https` and `localhost` pages as safe for notices, so open the page through the ssh tunnel.
 
-The sidebar also lists the Claude Code sessions on this desktop: the live ones from
+A chat loads its newest 150 messages. Scrolling to the top, or "Load older messages", loads
+the 150 before them. After that, the page asks the server only for messages newer than the last
+one it shows.
+
+The sidebar also lists, folded by default, the Claude Code sessions on this desktop: the live ones from
 `claude agents --json`, then the most recent transcripts under `~/.claude/projects`.
 
 - **Continue** moves an ended session here. The chat shows the last 200 messages of the

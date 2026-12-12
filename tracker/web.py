@@ -30,6 +30,8 @@ STATIC = Path(__file__).parent / "static"
 LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]", "::1"})
 HEARTBEAT_S = 25.0
 MAX_WORKSPACES = 10
+PAGE = 150
+"""Chat messages per request. A long chat loads older pages as the reader scrolls up."""
 MAX_TASKS_PER_IMPORT = 500
 PAGE_CSP = (
     "default-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; "
@@ -388,9 +390,30 @@ def _chat_or_404(request: web.Request) -> dict[str, Any]:
     return chat
 
 
+def _message_id(request: web.Request, name: str) -> int | None:
+    value = request.query.get(name)
+    if value is None:
+        return None
+    if not value.isdigit():
+        raise web.HTTPBadRequest(text=f"{name} must be a message id")
+    return int(value)
+
+
 async def get_chat(request: web.Request) -> web.Response:
+    """The newest PAGE messages, or the page older than ?before=<id>. With ?after=<id>, only
+    the newer messages; when more than PAGE are newer, the newest page with "reset" instead."""
     chat = _chat_or_404(request)
-    messages = request.app[STORE].chat_messages(chat["id"])
+    store = request.app[STORE]
+    before, after = _message_id(request, "before"), _message_id(request, "after")
+    page: dict[str, Any] = {}
+    if after is not None:
+        messages = store.chat_messages(chat["id"], after=after, limit=PAGE + 1)
+        if len(messages) > PAGE:
+            messages, page["reset"] = messages[1:], True
+    else:
+        messages = store.chat_messages(chat["id"], before=before, limit=PAGE)
+    if after is None or page:
+        page["more"] = bool(messages) and store.has_older_messages(chat["id"], messages[0]["id"])
     for message in messages:
         if message["role"] == "assistant":
             message["html"] = safe_html(message["text"])
@@ -401,6 +424,7 @@ async def get_chat(request: web.Request) -> web.Response:
             "chat": _chat_view(request, chat),
             "messages": messages,
             "draft": request.app[CHAT].draft(chat["id"]),
+            **page,
         }
     )
 
