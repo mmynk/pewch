@@ -15,7 +15,12 @@ dependencies = [
 tracker = "tracker.__main__:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "pytest-aiohttp>=1.0", "ruff>=0.6"]
+dev = [
+    "playwright==1.61.*",
+    "pytest>=8",
+    "pytest-aiohttp>=1.0",
+    "ruff>=0.6",
+]
 
 [build-system]
 requires = ["hatchling"]

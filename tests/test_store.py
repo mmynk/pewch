@@ -1,6 +1,6 @@
 import sqlite3
 
-from conftest import review
+from support import review
 
 from tracker.model import parse_task
 from tracker.store import Store

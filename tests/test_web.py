@@ -4,16 +4,10 @@ import json
 from pathlib import Path
 
 import pytest
-from conftest import FAKE_CLAUDE, FakeSource, review
+from support import make_app
 
 from tracker import web as web_mod
-from tracker.chat import ChatRunner
-from tracker.plugins import Plugin
-from tracker.reviews import Reviews
-from tracker.sessions import Sessions
-from tracker.sync import Syncer
-from tracker.uploads import Uploads
-from tracker.web import CHAT, HUB, create_app
+from tracker.web import CHAT, HUB
 
 ROW = {"id": "a", "name": "A", "reviews": ["PR-1"], "decision": "Ship on Friday?"}
 JSON = {"Content-Type": "application/json"}
@@ -34,17 +28,8 @@ def docs(tmp_path):
 
 @pytest.fixture
 async def client(aiohttp_client, store, docs, tmp_path):
-    async def fetch(review_id):
-        return review(review_id)
-
-    plugins = {"demo": Plugin(name="demo", label="Demo", docs_root=docs)}
-    syncer = Syncer(store, plugins, Reviews([FakeSource(fetch)]), ctx=None, interval=3600)
-    sessions = Sessions(tmp_path / "projects", FAKE_CLAUDE, cache_s=0)
-    chat = ChatRunner(
-        store, FAKE_CLAUDE, tmp_path, tmp_path / "run", live_elsewhere=sessions.is_live
-    )
-    uploads = Uploads(tmp_path / "uploads")
-    yield await aiohttp_client(create_app(store, plugins, syncer, chat, sessions, uploads))
+    app, chat = make_app(store, tmp_path, docs)
+    yield await aiohttp_client(app)
     await chat.close(keep=False)
 
 

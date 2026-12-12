@@ -1,4 +1,4 @@
-from conftest import FakeSource, review
+from support import FakeSource, review
 
 from tracker.model import parse_task
 from tracker.plugins import Plugin

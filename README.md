@@ -205,3 +205,8 @@ format.
 ```sh
 uv run ruff format --check . && uv run ruff check . && uv run pytest
 ```
+
+`tests/browser` drives the chat page in headless Chromium against the real server and the
+fake Claude. They skip when the browser is missing; install it once with
+`uv run playwright install chromium-headless-shell`. `TRACKER_SHOTS=<folder>` saves a
+screenshot of each test's last state, and `TRACKER_SCHEME=dark` shows the dark theme.

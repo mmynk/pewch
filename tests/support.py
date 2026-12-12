@@ -1,0 +1,59 @@
+"""Helpers that tests import: the fake Claude, a fake review source and the whole app."""
+
+import re
+import sys
+from pathlib import Path
+
+from tracker.chat import ChatRunner
+from tracker.plugins import Plugin
+from tracker.reviews import Reviews, ReviewState
+from tracker.sessions import Sessions
+from tracker.sync import Syncer
+from tracker.uploads import Uploads
+from tracker.web import create_app
+
+FAKE_CLAUDE = [sys.executable, "-I", str(Path(__file__).with_name("fake_claude.py"))]
+
+
+FINAL = ("merged", "discarded")
+
+
+def review(review_id="PR-1", label="open", **kw):
+    return ReviewState(
+        review_id=review_id,
+        source="Example",
+        label=label,
+        final=label in FINAL,
+        summary=kw.get("summary", "[Pkg] change"),
+        details=tuple(kw.get("details", ("rev 1",))),
+    )
+
+
+class FakeSource:
+    name = "Example"
+    pattern = re.compile(r"PR-\d+")
+    url = "https://reviews.example.dev/{review_id}"
+    example = "PR-1"
+
+    def __init__(self, fetch):
+        self._fetch = fetch
+
+    async def fetch(self, review_id):
+        return await self._fetch(review_id)
+
+
+def make_app(store, tmp_path, docs_root=None):
+    """The whole web app with the fake Claude, a fake review source and one project, "demo".
+    Returns the app and its chat runner, which the caller closes."""
+
+    async def fetch(review_id):
+        return review(review_id)
+
+    plugins = {"demo": Plugin(name="demo", label="Demo", docs_root=docs_root)}
+    syncer = Syncer(store, plugins, Reviews([FakeSource(fetch)]), ctx=None, interval=3600)
+    sessions = Sessions(tmp_path / "projects", FAKE_CLAUDE, cache_s=0)
+    chat = ChatRunner(
+        store, FAKE_CLAUDE, tmp_path, tmp_path / "run", live_elsewhere=sessions.is_live
+    )
+    uploads = Uploads(tmp_path / "uploads")
+    return create_app(store, plugins, syncer, chat, sessions, uploads), chat

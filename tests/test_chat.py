@@ -3,7 +3,7 @@ import os
 import signal
 
 import pytest
-from conftest import FAKE_CLAUDE
+from support import FAKE_CLAUDE
 
 from tracker import chat as chat_mod
 from tracker.chat import ChatError, ChatRunner, claude_args, interrupt_line, tool_line, user_line

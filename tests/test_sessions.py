@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from conftest import FAKE_CLAUDE
+from support import FAKE_CLAUDE
 
 from tracker import sessions as sessions_mod
 from tracker.sessions import LiveListError, Sessions, history, subtitle, summarize, title
