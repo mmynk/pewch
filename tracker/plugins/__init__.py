@@ -3,9 +3,10 @@
 A project is one module in a plugin package. The module sets `PLUGIN` to a `Plugin` instance.
 A module can instead set `EXTENSION` to an `Extension`, which adds behaviour that belongs to a
 company or a tool rather than to one project, such as links for its ids. The core finds every
-module in each package at start-up, so a new project needs no change to the core. `--plugins`
-names a package folder that lives outside this repository. A module whose name starts with `_`
-holds helpers, and the scan skips it.
+module in each package at start-up, so a new project needs no change to the core. Each package
+in the `plugins/` folder of the repository is loaded; git ignores that folder, so a private
+package can live there or be linked there. A module whose name starts with `_` holds helpers,
+and the scan skips it.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
     from ..reviews import ReviewSource
 
 NAME = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
+PLUGINS_DIR = Path(__file__).parents[2] / "plugins"
 
 
 class Context(Protocol):
@@ -112,15 +114,32 @@ def discover(package: str = __name__) -> dict[str, Plugin]:
     return registry.projects
 
 
+def packages(folder: Path = PLUGINS_DIR) -> list[Path]:
+    """Each package in the folder, through a link if there is one. A folder that is not a
+    package is an error, so a plugin that cannot load is never skipped in silence."""
+    if not folder.is_dir():
+        return []
+    found = []
+    for entry in sorted(folder.iterdir()):
+        if entry.name.startswith((".", "_")) or not entry.is_dir():
+            continue
+        if not (entry / "__init__.py").is_file():
+            raise ValueError(f"{entry}: a plugin folder must be a Python package")
+        found.append(entry)
+    return found
+
+
 def load(folders: Sequence[Path]) -> Registry:
     """The plugins of this package and of each package folder."""
     registry = Registry()
     scan(__name__, registry)
     for folder in folders:
-        folder = folder.resolve()
         if not (folder / "__init__.py").is_file():
             raise ValueError(f"{folder}: a plugin folder must be a Python package")
         if str(folder.parent) not in sys.path:
             sys.path.insert(0, str(folder.parent))
+        found = getattr(importlib.import_module(folder.name), "__file__", None)
+        if found is None or Path(found).resolve().parent != folder.resolve():
+            raise ValueError(f"{folder}: another module already has the name {folder.name!r}")
         scan(folder.name, registry)
     return registry

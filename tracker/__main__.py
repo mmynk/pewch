@@ -22,7 +22,7 @@ from .hosts import Hosts, listening
 from .markup import set_text_links
 from .mcp import Tools
 from .model import set_id_links, set_review_ids
-from .plugins import load
+from .plugins import load, packages
 from .reload import supervise
 from .reviews import Reviews
 from .sessions import Sessions
@@ -119,14 +119,6 @@ def main() -> None:
         help="folder that holds the Claude Code session transcripts",
     )
     parser.add_argument(
-        "--plugins",
-        type=Path,
-        action="append",
-        default=[Path(p) for p in os.environ.get("TRACKER_PLUGINS", "").split(os.pathsep) if p],
-        help="a Python package folder with more project plugins; repeat for more."
-        " TRACKER_PLUGINS holds a list of them, split by ':'",
-    )
-    parser.add_argument(
         "--hosts",
         type=Path,
         default=runtime_dir() / "hosts",
@@ -145,12 +137,12 @@ def main() -> None:
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
     if args.reload:
-        supervise([a for a in sys.argv[1:] if a != "--reload"], args.plugins)
+        supervise([a for a in sys.argv[1:] if a != "--reload"], [p.resolve() for p in packages()])
         return
     log_to_file(args.log_file or args.db.parent / "tracker.log")
 
     store = Store(args.db)
-    registry = load(args.plugins)
+    registry = load(packages())
     plugins = registry.projects
     set_text_links(registry.text_links())
     set_id_links(registry.id_links())

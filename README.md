@@ -7,11 +7,11 @@ and the state of its code reviews. The tracker only reads from outside systems.
 ## Run
 
 ```sh
-uv run tracker --plugins ~/my-plugins/my_plugins
+uv run tracker
 ```
 
-The core holds no project of its own. `--plugins` names a Python package folder with your
-projects and extensions. See "Add a project".
+The core holds no project of its own. It loads each Python package in `plugins/`, a folder
+that git ignores. See "Add a project".
 
 The page uses three fonts: Merriweather for answers, Instrument Sans for the rest and JetBrains
 Mono for code. They stay out of git. Download them once, or the page uses system fonts:
@@ -57,7 +57,6 @@ which every local account can reach; use it only on a desktop that no one else u
 | `--port` | off | Also listen on this port on 127.0.0.1. Every local account can reach it. |
 | `--db` | `~/.local/share/tracker/tracker.db` | SQLite file. Keep it out of the repo. |
 | `--interval` | `300` | Seconds between syncs. "Refresh now" starts one at once. |
-| `--plugins` | `$TRACKER_PLUGINS` | A package folder with plugins. Repeat it for more. The variable holds folders split by `:`. |
 | `--chat-cwd` | `~` | Folder where chat sessions run. |
 | `--claude-command` | `claude` | Command that starts Claude Code. |
 | `--hosts` | `$XDG_RUNTIME_DIR/tracker/hosts` | Folder where other hosts forward their tracker socket. |
@@ -210,12 +209,17 @@ inline scripts.
 
 ## Add a project
 
-Make a package folder outside this repository, add one file per project, and pass the folder
-with `--plugins`. The core finds each module at start-up. A module whose name starts with `_`
-holds helpers, and the core does not load it.
+Make a package folder in `plugins/`, or keep it in its own repository and link it there. Add
+one file per project. The core finds each module at start-up. A module whose name starts with
+`_` holds helpers, and the core does not load it. A folder in `plugins/` that is not a package
+stops the start, so a plugin is never left out in silence.
+
+```sh
+mkdir -p plugins && ln -s ~/my-plugins/my_plugins plugins/
+```
 
 ```python
-# ~/my-plugins/my_plugins/ops.py
+# plugins/my_plugins/ops.py
 from tracker.plugins import Plugin
 
 PLUGIN = Plugin(name="ops", label="Ops")
