@@ -55,7 +55,27 @@ which every local account can reach; use it only on a desktop that no one else u
 | `--interval` | `300` | Seconds between syncs. "Refresh now" starts one at once. |
 | `--chat-cwd` | `~` | Folder where chat sessions run. |
 | `--claude-command` | `claude` | Command that starts Claude Code. |
+| `--hosts` | `$XDG_RUNTIME_DIR/tracker/hosts` | Folder where other hosts forward their tracker socket. |
+| `--name` | the short host name | The name of this host on the page. |
 | `--reload` | off | Restart the server when a file in `tracker/` changes. Open pages reload by themselves. A file with a syntax error does not restart it, so the running server stays up. |
+
+### Other hosts
+
+One tracker that stays on is the hub. Each other host runs its own tracker, with its own
+database and chats, and forwards its socket into the hub's `--hosts` folder over ssh. The hub
+opens no port and needs no list of hosts: a host shows up when its socket does. A request to
+`/h/<name>/api/...` on the hub goes on to that host's `/api/...`, and `/api/hosts` lists the
+hosts whose forward is up. On each host, keep the forward open with autossh:
+
+```sh
+AUTOSSH_GATETIME=0 autossh -M 0 -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 \
+  -R /run/user/<uid>/tracker/hosts/<name>.sock:/run/user/<uid>/tracker/tracker.sock <hub>
+```
+
+`<uid>` is `id -u` on the hub, then on the host. `<name>` holds lowercase letters, digits and
+`-`. When a forward ends, ssh leaves its socket on the hub, and a new forward to that path
+fails. The hub removes a socket that nothing listens on within 5 seconds, so autossh gets
+through on a later try. The page shows only this host.
 
 ## How it works
 

@@ -1,0 +1,119 @@
+"""The trackers on other hosts. Each host forwards its own tracker socket over ssh into a private
+folder here, as `<name>.sock`, so this tracker needs no list of hosts and opens no port. A request
+to `/h/<name>/api/...` goes on to that host's `/api/...`."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import re
+import socket
+from collections.abc import Callable
+from pathlib import Path
+
+import aiohttp
+from aiohttp import web
+
+NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}$")
+PASSED_HEADERS = ("Content-Type", "Accept", "Last-Event-ID")
+RETURNED_HEADERS = ("Content-Type", "Cache-Control")
+CONNECT_S = 5.0
+SCAN_S = 5.0
+"""Also bounds how long a host that forwards again waits for its old socket to go."""
+
+log = logging.getLogger(__name__)
+
+
+def listening(path: Path) -> bool:
+    """False for a socket file that nothing listens on any more."""
+    with socket.socket(socket.AF_UNIX) as probe:
+        try:
+            probe.connect(str(path))
+        except (ConnectionRefusedError, FileNotFoundError):
+            return False
+    return True
+
+
+class Hosts:
+    def __init__(self, folder: Path | None, name: str):
+        """With no folder, this tracker knows no other host."""
+        self.folder = folder
+        self.name = name
+        self._known: list[str] = []
+        self._listeners: list[Callable[[list[str]], None]] = []
+        if folder is not None:
+            folder.mkdir(parents=True, exist_ok=True)
+            os.chmod(folder, 0o700)
+
+    def _socket(self, name: str) -> Path | None:
+        if self.folder is None or not NAME.fullmatch(name):
+            return None
+        path = self.folder / f"{name}.sock"
+        return path if path.is_socket() else None
+
+    def names(self) -> list[str]:
+        """The hosts whose ssh forward is up. A socket that its ssh session left behind would
+        make the next forward of that host fail, so it is removed."""
+        if self.folder is None:
+            return []
+        names = []
+        for path in sorted(self.folder.glob("*.sock")):
+            if not NAME.fullmatch(path.stem) or not path.is_socket():
+                continue
+            if listening(path):
+                names.append(path.stem)
+            else:
+                log.info("host %s went away; removing its socket", path.stem)
+                path.unlink(missing_ok=True)
+        return names
+
+    def on_change(self, listener: Callable[[list[str]], None]) -> None:
+        self._listeners.append(listener)
+
+    async def watch(self) -> None:
+        """Runs until cancelled. Tells each listener when a host comes or goes."""
+        while True:
+            names = await asyncio.to_thread(self.names)
+            if names != self._known:
+                self._known = names
+                for listener in self._listeners:
+                    listener(names)
+            await asyncio.sleep(SCAN_S)
+
+    async def forward(self, request: web.Request, name: str) -> web.StreamResponse:
+        path = self._socket(name)
+        if path is None:
+            raise web.HTTPNotFound(text=f"no host {name}")
+        # The router decodes %2e before it matches, and the host resolves the dots after.
+        if {".", ".."} & set(request.match_info["path"].split("/")):
+            raise web.HTTPNotFound(text="only the host's /api/ is reachable")
+        rest = request.raw_path.removeprefix(f"/h/{name}")
+        headers = {k: v for k in PASSED_HEADERS if (v := request.headers.get(k)) is not None}
+        body = await request.read() if request.can_read_body else None
+        # No kept connection: a host that forwards again gets a new socket at the same path.
+        connector = aiohttp.UnixConnector(path=str(path), force_close=True)
+        timeout = aiohttp.ClientTimeout(total=None, sock_connect=CONNECT_S)
+        try:
+            async with (
+                aiohttp.ClientSession(connector=connector, timeout=timeout) as session,
+                session.request(
+                    request.method, f"http://localhost{rest}", headers=headers, data=body
+                ) as upstream,
+            ):
+                response = web.StreamResponse(
+                    status=upstream.status,
+                    headers={k: v for k in RETURNED_HEADERS if (v := upstream.headers.get(k))},
+                )
+                await response.prepare(request)
+                try:
+                    async for chunk in upstream.content.iter_any():
+                        await response.write(chunk)
+                except aiohttp.ClientError:
+                    return response
+                await response.write_eof()
+                return response
+        except aiohttp.ClientConnectorError as err:
+            raise web.HTTPBadGateway(text=f"host {name} does not answer") from err
+        except aiohttp.ServerDisconnectedError as err:
+            raise web.HTTPBadGateway(text=f"the tracker on {name} does not answer") from err

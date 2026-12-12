@@ -42,7 +42,7 @@ class FakeSource:
         return await self._fetch(review_id)
 
 
-def make_app(store, tmp_path, docs_root=None):
+def make_app(store, tmp_path, docs_root=None, hosts=None):
     """The whole web app with the fake Claude, a fake review source and one project, "demo".
     Returns the app and its chat runner, which the caller closes."""
 
@@ -56,4 +56,4 @@ def make_app(store, tmp_path, docs_root=None):
         store, FAKE_CLAUDE, tmp_path, tmp_path / "run", live_elsewhere=sessions.is_live
     )
     uploads = Uploads(tmp_path / "uploads")
-    return create_app(store, plugins, syncer, chat, sessions, uploads), chat
+    return create_app(store, plugins, syncer, chat, sessions, uploads, hosts), chat

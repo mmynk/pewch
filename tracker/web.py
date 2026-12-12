@@ -15,6 +15,7 @@ from aiohttp import web
 
 from .chat import LIVE_ELSEWHERE, ChatError, ChatRunner
 from .docs import MARKDOWN, Doc, DocIndex, is_public, render_markdown
+from .hosts import Hosts
 from .markup import safe_html
 from .message_parts import user_parts
 from .model import LINK_KINDS, PRIORITIES, STATUSES, InvalidTask, link_kinds, parse_task
@@ -49,6 +50,7 @@ DOCS: web.AppKey[dict[str, DocIndex]] = web.AppKey("docs", dict)
 CHAT: web.AppKey[ChatRunner] = web.AppKey("chat", ChatRunner)
 SESSIONS: web.AppKey[Sessions] = web.AppKey("sessions", Sessions)
 UPLOADS: web.AppKey[Uploads] = web.AppKey("uploads", Uploads)
+HOSTS: web.AppKey[Hosts] = web.AppKey("hosts", Hosts)
 MAX_BODY = MAX_BYTES * 4 // 3 + 64 * 1024
 """A file comes as base64 in JSON, which is a third larger than the file."""
 
@@ -232,6 +234,15 @@ async def get_events(request: web.Request) -> web.StreamResponse:
     finally:
         hub.unsubscribe(queue)
     return response
+
+
+async def list_hosts(request: web.Request) -> web.Response:
+    hosts = request.app[HOSTS]
+    return web.json_response({"name": hosts.name, "hosts": hosts.names()})
+
+
+async def to_host(request: web.Request) -> web.StreamResponse:
+    return await request.app[HOSTS].forward(request, request.match_info["host"])
 
 
 async def docs_page(request: web.Request) -> web.FileResponse:
@@ -553,6 +564,12 @@ async def _close_streams(app: web.Application) -> None:
     app[HUB].close()
 
 
+async def _watch_hosts(app: web.Application):
+    watch = asyncio.create_task(app[HOSTS].watch())
+    yield
+    watch.cancel()
+
+
 def create_app(
     store: Store,
     plugins: dict[str, Plugin],
@@ -560,6 +577,7 @@ def create_app(
     chat: ChatRunner,
     sessions: Sessions,
     uploads: Uploads,
+    hosts: Hosts | None = None,
 ) -> web.Application:
     app = web.Application(middlewares=[local_only], client_max_size=MAX_BODY)
     app.on_response_prepare.append(no_cache_static)
@@ -576,7 +594,10 @@ def create_app(
     app[CHAT] = chat
     app[SESSIONS] = sessions
     app[UPLOADS] = uploads
+    app[HOSTS] = hosts = hosts or Hosts(None, "local")
+    hosts.on_change(lambda names: hub.send("hosts", json.dumps(names)))
     app.on_shutdown.append(_close_streams)
+    app.cleanup_ctx.append(_watch_hosts)
     app[DOCS] = {name: DocIndex(p.docs_root) for name, p in plugins.items() if p.docs_root}
     app.router.add_get("/", index)
     app.router.add_static("/static/", STATIC)
@@ -598,6 +619,8 @@ def create_app(
     app.router.add_get("/api/sessions", list_sessions)
     app.router.add_post("/api/sessions/{session_id}/continue", continue_session)
     app.router.add_post("/api/sessions/{session_id}/branch", branch_session)
+    app.router.add_get("/api/hosts", list_hosts)
+    app.router.add_route("*", "/h/{host}/api/{path:.*}", to_host)
     app.router.add_get("/docs", docs_page)
     app.router.add_get("/docs/", docs_slash)
     app.router.add_get("/api/docs", get_docs)

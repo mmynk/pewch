@@ -18,6 +18,7 @@ from pathlib import Path
 from aiohttp import web
 
 from .chat import ChatRunner
+from .hosts import Hosts, listening
 from .markup import set_text_links
 from .mcp import Tools
 from .model import set_id_links, set_review_ids
@@ -46,10 +47,10 @@ def log_to_file(path: Path) -> None:
     logging.info("log file: %s", path)
 
 
-def default_socket() -> Path:
+def runtime_dir() -> Path:
     runtime = os.environ.get("XDG_RUNTIME_DIR")
     base = Path(runtime) if runtime else Path.home() / ".local" / "state"
-    return base / "tracker" / "tracker.sock"
+    return base / "tracker"
 
 
 def prepare_socket(path: Path) -> None:
@@ -58,12 +59,9 @@ def prepare_socket(path: Path) -> None:
     os.chmod(path.parent, 0o700)
     if not path.is_socket():
         return
-    with socket.socket(socket.AF_UNIX) as probe:
-        try:
-            probe.connect(str(path))
-        except (ConnectionRefusedError, FileNotFoundError):
-            path.unlink()
-            return
+    if not listening(path):
+        path.unlink()
+        return
     raise SystemExit(f"another tracker listens on {path}")
 
 
@@ -88,7 +86,7 @@ def main() -> None:
     parser.add_argument(
         "--socket",
         type=Path,
-        default=default_socket(),
+        default=runtime_dir() / "tracker.sock",
         help="Unix socket to listen on; its folder is made private to this user",
     )
     parser.add_argument(
@@ -129,6 +127,17 @@ def main() -> None:
         " TRACKER_PLUGINS holds a list of them, split by ':'",
     )
     parser.add_argument(
+        "--hosts",
+        type=Path,
+        default=runtime_dir() / "hosts",
+        help="folder where other hosts forward their tracker socket, as NAME.sock",
+    )
+    parser.add_argument(
+        "--name",
+        default=socket.gethostname().split(".")[0],
+        help="the name of this host on the page",
+    )
+    parser.add_argument(
         "--reload",
         action="store_true",
         help="restart the server when the tracker source changes; open pages reload too",
@@ -154,7 +163,9 @@ def main() -> None:
     run_dir = args.db.parent / "run"
     chat = ChatRunner(store, claude, args.chat_cwd, run_dir, live_elsewhere=sessions.is_live)
     uploads = Uploads(args.db.parent / "uploads")
-    app = create_app(store, plugins, syncer, chat, sessions, uploads)
+    os.umask(0o077)
+    hosts = Hosts(args.hosts, args.name)
+    app = create_app(store, plugins, syncer, chat, sessions, uploads, hosts)
 
     async def lifecycle(app: web.Application):
         attached = await chat.attach()
@@ -169,7 +180,6 @@ def main() -> None:
 
     app.cleanup_ctx.append(lifecycle)
     logging.info("projects: %s; db: %s", ", ".join(plugins), args.db)
-    os.umask(0o077)
     prepare_socket(args.socket)
     if args.port is not None:
         logging.warning(
