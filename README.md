@@ -163,7 +163,8 @@ you". A click on the notice opens the chat. The page must be open, and the brows
 
 A chat loads its newest 150 messages. Scrolling to the top, or "Load older messages", loads
 the 150 before them. After that, the page asks the server only for messages newer than the last
-one it shows.
+one it shows, and adds them below the drawn ones. Back at the bottom, a chat that holds more
+than 300 loaded messages keeps only the newest 150.
 
 The sidebar also lists, folded by default, the Claude Code sessions on this desktop: the live ones from
 `claude agents --json`, then the most recent transcripts under `~/.claude/projects`.

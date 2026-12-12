@@ -78,6 +78,13 @@ function runEl(run) {
   return fold;
 }
 
+// The tool messages at the end of the list, which a later tool message joins.
+function trailingTools(messages) {
+  let i = messages.length;
+  while (i > 0 && messages[i - 1].role === "tool") i--;
+  return messages.slice(i);
+}
+
 // Replaces each run of tool messages with one element.
 function withRuns(messages, render) {
   const out = [];

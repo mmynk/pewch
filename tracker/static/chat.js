@@ -134,12 +134,19 @@ function oneAtATime(fn) {
   };
 }
 
+// The sidebar and the folder list, drawn again only when what they show changes.
+let listKey = "";
+
 const loadList = oneAtATime(async () => {
   const body = await api("/api/chats");
   trackTurns(body.chats);
   recentFolders = { latest: body.workspaces[0] || body.cwd, fallback: body.cwd };
-  document.getElementById("workspaces").replaceChildren(...body.workspaces.map((w) => h("option", { value: w })));
   if (!current) showFolder(nextFolder(), false);
+  const key = JSON.stringify([current, body.workspaces,
+    body.chats.map((c) => [c.id, c.title, c.running, c.tasks.length, ago(c.updated_at)])]);
+  if (key === listKey) return;
+  listKey = key;
+  document.getElementById("workspaces").replaceChildren(...body.workspaces.map((w) => h("option", { value: w })));
   document.getElementById("chats").replaceChildren(...body.chats.map((c) =>
     h("li", { class: c.id === current ? "on" : "", onclick: () => open(c.id) },
       h("button", {
@@ -257,9 +264,9 @@ function showDraft(text) {
   const atBottom = nearBottom(log);
   if (!el) {
     el = h("div", { id: "draft", class: "msg assistant draft" });
-    log.insertBefore(el, document.getElementById("working"));
+    document.getElementById("status").prepend(el);
   }
-  el.textContent = text;
+  setText(el, text);
   if (atBottom) log.scrollTop = log.scrollHeight;
 }
 
@@ -282,14 +289,22 @@ document.getElementById("new-below").addEventListener("click", () => {
 document.getElementById("log").addEventListener("scroll", (e) => {
   newBelow(false);
   if (e.target.scrollTop < OLDER_EDGE_PX) loadOlder().catch((err) => showError(err.message));
+  else trimAtBottom();
 });
+document.getElementById("older").addEventListener("click", () => loadOlder().catch((err) => showError(err.message)));
 
 // The open chat's loaded messages: the newest page, plus each older page the reader scrolled
 // up to. A load after that asks only for newer messages. A changed revision means a message
 // went away, so the page loads the newest page again.
+// The open chat's loaded messages: the newest page, plus each older page the reader scrolled
+// up to. A load after that asks only for newer messages. A changed revision means a message
+// went away, so the page loads the newest page again. Back at the bottom, a chat that holds
+// more than MAX_LOADED messages drops all but the newest KEPT, as chat apps do.
 let view = null; // { id, messages, more, revision, chat, draft }
 let pinBottom = false; // the next render scrolls to the end, as after the reader sends
 const OLDER_EDGE_PX = 400;
+const MAX_LOADED = 300;
+const KEPT = 150;
 
 const loadChat = oneAtATime(async () => {
   const log = document.getElementById("log");
@@ -305,19 +320,18 @@ const loadChat = oneAtATime(async () => {
   const last = opened ? null : shown.messages.at(-1);
   let body = await api(last ? `/api/chats/${id}?after=${last.id}` : `/api/chats/${id}`);
   if (id !== current || view !== shown) return; // another load replaced the view
-  let added = body.messages;
   if (!opened && last && !body.reset && body.chat.revision !== view.revision) {
     body = await api(`/api/chats/${id}`);
     if (id !== current || view !== shown) return;
-    added = [];
   }
-  if (opened || !last || "more" in body) {
+  const rebuild = opened || !last || "more" in body;
+  if (rebuild) {
     view = { id, messages: body.messages, more: body.more, revision: body.chat.revision };
   } else {
     view.messages.push(...body.messages);
   }
   Object.assign(view, { chat: body.chat, draft: body.draft });
-  render({ opened, added: opened ? [] : added });
+  render({ opened, rebuild, added: rebuild ? [] : body.messages });
 });
 
 // Prepends the page before the first loaded message, and keeps the reader's place. Scroll
@@ -339,25 +353,62 @@ async function prependOlder() {
   const log = document.getElementById("log");
   const height = log.scrollHeight;
   const top = log.scrollTop;
-  render({ opened: false, added: [] });
+  render({ opened: false, rebuild: true, added: [] });
   log.scrollTop = top + log.scrollHeight - height;
 }
 
-function render({ opened, added }) {
+// Drops the older pages once the reader is back at the bottom.
+function trimAtBottom() {
   const log = document.getElementById("log");
-  const { chat } = view;
-  const running = chat.running;
-  showFolder(chat.cwd, chat.session_started || Boolean(chat.fork_from));
-  localStorage.setItem(LAST_FOLDER, chat.cwd);
-  const atBottom = nearBottom(log);
-  const folds = foldStates(log);
-  const top = log.scrollTop;
-  sent = view.messages.filter((m) => m.role === "user" && !m.text.startsWith("<")).map((m) => m.text);
-  const items = withRuns(view.messages, messageEl);
-  if (view.more) {
-    items.unshift(h("button", { type: "button", class: "older", onclick: () => loadOlder().catch((err) => showError(err.message)) }, "Load older messages"));
+  if (!view || view.messages.length <= MAX_LOADED || !nearBottom(log)) return;
+  view.messages = view.messages.slice(-KEPT);
+  view.more = true;
+  drawMessages();
+  log.scrollTop = log.scrollHeight;
+}
+
+// The drawn messages: how many, and the element of the tool run at the end, which a later
+// tool message joins.
+let drawn = { tail: null };
+
+function drawMessages() {
+  const box = document.getElementById("msgs");
+  const folds = foldStates(box);
+  box.replaceChildren(...withRuns(view.messages, messageEl));
+  for (const d of box.querySelectorAll("details[data-key]")) {
+    if (folds.has(d.dataset.key)) d.open = folds.get(d.dataset.key);
   }
-  if (running) {
+  drawn = { tail: trailingTools(view.messages).length ? box.lastElementChild : null };
+  document.getElementById("older").hidden = !view.more;
+}
+
+// Adds the new messages after the drawn ones. Only the tool run at the end is drawn again.
+function appendMessages(added) {
+  const box = document.getElementById("msgs");
+  let todo = added;
+  if (drawn.tail && added[0].role === "tool") {
+    const open = drawn.tail.matches("details") && drawn.tail.open;
+    const before = view.messages.length - added.length;
+    todo = [...trailingTools(view.messages.slice(0, before)), ...added];
+    drawn.tail.remove();
+    box.append(...withRuns(todo, messageEl));
+    const run = box.querySelector(`details[data-key="run:${todo[0].id}"]`);
+    if (run) run.open = open;
+  } else {
+    box.append(...withRuns(todo, messageEl));
+  }
+  drawn = { tail: trailingTools(view.messages).length ? box.lastElementChild : null };
+}
+
+// The working line, background work and waiting messages, drawn again only when they change.
+let statusKey = "";
+
+function drawStatus(chat) {
+  const key = JSON.stringify([chat.running, chat.tasks, chat.queued]);
+  if (key === statusKey) return;
+  statusKey = key;
+  const items = [];
+  if (chat.running) {
     items.push(h("div", { id: "working", class: "working" },
       h("span", { class: "dots" }, h("span"), h("span"), h("span")), "Claude is working"));
   }
@@ -368,8 +419,6 @@ function render({ opened, added }) {
         h("span", { class: "badge" }, t.kind), " ", t.name,
         t.doing ? h("div", { class: "doing" }, t.doing) : null))));
   }
-  held = chat.queued.filter((q) => q.cancellable);
-  background = chat.tasks;
   for (const q of chat.queued) {
     const els = partEls({ parts: q.parts });
     const bubble = els.find((el) => el.matches(".msg.user")) || h("div", { class: "msg user" }, q.text);
@@ -377,22 +426,37 @@ function render({ opened, added }) {
     bubble.append(h("span", { class: "note" }, q.cancellable ? "Waiting" : "Sent"));
     items.push(bubble);
   }
-  log.replaceChildren(...items);
-  for (const d of log.querySelectorAll("details[data-key]")) {
-    if (folds.has(d.dataset.key)) d.open = folds.get(d.dataset.key);
-  }
+  const draft = document.getElementById("draft");
+  document.getElementById("status").replaceChildren(...(draft ? [draft] : []), ...items);
+}
+
+function render({ opened, rebuild, added }) {
+  const log = document.getElementById("log");
+  const { chat } = view;
+  showFolder(chat.cwd, chat.session_started || Boolean(chat.fork_from));
+  localStorage.setItem(LAST_FOLDER, chat.cwd);
+  const atBottom = nearBottom(log);
+  const top = log.scrollTop;
+  sent = view.messages.filter((m) => m.role === "user" && !m.text.startsWith("<")).map((m) => m.text);
+  held = chat.queued.filter((q) => q.cancellable);
+  background = chat.tasks;
+  if (opened) statusKey = "";
+  if (rebuild) drawMessages();
+  else if (added.length) appendMessages(added);
+  drawStatus(chat);
   showDraft(view.draft);
   if (opened || atBottom || pinBottom) log.scrollTop = log.scrollHeight;
-  else log.scrollTop = top;
+  else if (rebuild) log.scrollTop = top;
   pinBottom = false;
+  if (atBottom) trimAtBottom();
   newBelow(!opened && !atBottom && messageCount(added) > 0);
   const stop = document.getElementById("stop");
-  stop.hidden = !running;
-  stop.textContent = held.length ? "Cancel queued" : "Stop";
+  stop.hidden = !chat.running;
+  setText(stop, held.length ? "Cancel queued" : "Stop");
   const branch = chat.fork_from && !chat.session_started;
-  document.getElementById("state").textContent = branch
+  setText(document.getElementById("state"), branch
     ? "Branch: your first message starts a copy of the session."
-    : chat.session_started ? "" : "New session";
+    : chat.session_started ? "" : "New session");
 }
 
 async function open(id) {
@@ -430,7 +494,7 @@ async function newChat(cwd = nextFolder()) {
 function showFolder(cwd, fixed) {
   folder = { cwd, fixed };
   const button = document.getElementById("cwd");
-  button.textContent = current ? `Claude reads in ${cwd}` : `New chats read in ${cwd}`;
+  setText(button, current ? `Claude reads in ${cwd}` : `New chats read in ${cwd}`);
   button.classList.toggle("fixed", fixed);
   button.title = fixed ? "A started session stays in the folder where it began" : "Change the folder";
 }

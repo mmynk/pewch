@@ -79,3 +79,57 @@ async def test_a_stream_that_goes_quiet_is_opened_again(page):
               window.dispatchEvent(new Event("focus"));
             }"""
         )
+
+
+# Records each node the page adds, removes or gives new text, and marks the drawn messages so
+# a later check can tell whether they were kept. An attribute set to its own value is cheap,
+# so the record leaves attributes out.
+WATCH = """() => {
+  window.changes = [];
+  const name = (r) => r.target.id || r.target.className;
+  new MutationObserver((records) => window.changes.push(...records.map(name)))
+    .observe(document.body, { childList: true, subtree: true, characterData: true });
+  for (const el of document.querySelectorAll("#msgs > *")) el.kept = true;
+}"""
+
+
+async def test_an_update_with_no_change_leaves_the_page_alone(page):
+    await page.goto("/chat")
+    await send(page, "HUSH hello")
+    await expect(page.locator("#working")).to_be_visible()
+    await expect(page.locator("#state")).to_have_text("")
+    await page.evaluate(WATCH)
+    await page.evaluate("refresh()")
+    await page.evaluate("refresh()")
+    assert await page.evaluate("window.changes") == []
+
+
+async def test_a_new_message_joins_the_open_run_and_keeps_the_drawn_ones(page, store):
+    store.create_chat("c1")
+    store.add_chat_message("c1", "user", "look")
+    for n in range(3):
+        store.add_chat_message("c1", "tool", f"Read a{n}.py")
+    await page.goto("/chat#c1")
+    await page.click("details.run summary")
+    await page.evaluate(WATCH)
+    store.add_chat_message("c1", "tool", "Read a3.py")
+    store.add_chat_message("c1", "assistant", "seen")
+    await page.evaluate("refresh()")
+    await expect(page.locator("details.run .cnt")).to_have_text("4 steps")
+    assert await page.evaluate("document.querySelector('details.run').open")
+    assert await page.evaluate("document.querySelector('#msgs > *').kept") is True
+
+
+async def test_back_at_the_bottom_a_long_chat_drops_its_older_pages(page, store):
+    store.create_chat("c1")
+    for n in range(1, 401):
+        store.add_chat_message("c1", "user" if n % 2 else "assistant", f"message {n}")
+    await page.goto("/chat#c1")
+    messages = page.locator(f"{LOG} .say")
+    for count in (300, 400):
+        await page.evaluate("document.querySelector('#log').scrollTop = 0")
+        await expect(messages).to_have_count(count)
+    await page.evaluate("(log => log.scrollTop = log.scrollHeight)(document.querySelector('#log'))")
+    await expect(messages).to_have_count(150)
+    await expect(messages.first).to_have_text("message 251")
+    await expect(page.locator("#older")).to_be_visible()

@@ -40,7 +40,11 @@
     <div id="empty" class="hint">
       <p>Ask Claude about the code and docs on this desktop, or pick up a session.</p>
     </div>
-    <div id="log" class="log" hidden></div>
+    <div id="log" class="log" hidden>
+      <button id="older" class="older" type="button" hidden>Load older messages</button>
+      <div id="msgs" class="seq"></div>
+      <div id="status" class="seq"></div>
+    </div>
     <button id="new-below" class="new-below" type="button" hidden>New messages ↓</button>
     <form id="composer" class="composer">
       <div class="box">

@@ -17,6 +17,11 @@ function h(tag, attrs, ...children) {
   return el;
 }
 
+// A write of the same text still replaces the text node, so it is skipped.
+function setText(el, text) {
+  if (el.textContent !== text) el.textContent = text;
+}
+
 function safeHref(v) {
   return typeof v === "string" && (v.startsWith("https://") || v.startsWith("/docs/"));
 }
