@@ -86,7 +86,7 @@ async function announce(chat) {
   const { messages } = await api(`/api/chats/${chat.id}`);
   const last = [...messages].reverse().find((m) => m.role === "assistant" || m.role === "error");
   const problem = last && last.role === "error";
-  const note = new Notification(`${problem ? "Claude needs you" : "Claude finished"} · ${chat.title}`, {
+  const note = new Notification(`${chat.agent} ${problem ? "needs you" : "finished"} · ${chat.title}`, {
     body: last ? last.text.slice(0, 160) : "",
     tag: chat.id,
   });
@@ -106,7 +106,7 @@ function showNotifyButton() {
   const supported = "Notification" in window;
   button.hidden = !supported || Notification.permission === "granted";
   button.disabled = supported && Notification.permission === "denied";
-  button.textContent = button.disabled ? "Notifications are blocked in the browser" : "Notify me when Claude finishes";
+  button.textContent = button.disabled ? "Notifications are blocked in the browser" : "Notify me when a chat finishes";
 }
 
 document.getElementById("notify").addEventListener("click", async () => {
@@ -419,13 +419,13 @@ function appendMessages(added) {
 let statusKey = "";
 
 function drawStatus(chat) {
-  const key = JSON.stringify([chat.running, chat.tasks, chat.queued]);
+  const key = JSON.stringify([chat.agent, chat.running, chat.tasks, chat.queued]);
   if (key === statusKey) return;
   statusKey = key;
   const items = [];
   if (chat.running) {
     items.push(h("div", { id: "working", class: "working" },
-      h("span", { class: "dots" }, h("span"), h("span"), h("span")), "Claude is working"));
+      h("span", { class: "dots" }, h("span"), h("span"), h("span")), `${chat.agent} is working`));
   }
   if (chat.tasks.length) {
     items.push(h("div", { class: "tasks" },

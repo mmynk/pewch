@@ -529,7 +529,7 @@ async def cancel_queued(request: web.Request) -> web.Response:
         raise web.HTTPBadRequest(text='body must be {} or {"id": "..."}')
     texts = request.app[CHAT].cancel_queued(chat["id"], queue_id)
     if queue_id is not None and not texts:
-        raise web.HTTPConflict(text="Claude already has this message")
+        raise web.HTTPConflict(text="the agent already has this message")
     return web.json_response({"texts": texts})
 
 
