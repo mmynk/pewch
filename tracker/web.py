@@ -335,6 +335,7 @@ def _chat_view(request: web.Request, chat: dict[str, Any]) -> dict[str, Any]:
         **chat,
         "cwd": chat["cwd"] or str(runner.cwd),
         "agent": runner.label(chat["harness"]),
+        "empty": not request.app[STORE].has_messages(chat["id"]),
         "running": runner.running(chat["id"]),
         "queued": [{**q, "parts": user_parts(q["text"])} for q in runner.queued(chat["id"])],
         "tasks": runner.tasks(chat["id"]),

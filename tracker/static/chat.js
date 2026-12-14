@@ -323,7 +323,13 @@ const loadChat = oneAtATime(async () => {
   const shown = view;
   const opened = !shown || shown.id !== id;
   const last = opened ? null : shown.messages.at(-1);
-  let body = await api(last ? `/api/chats/${id}?after=${last.id}` : `/api/chats/${id}`);
+  let body;
+  try {
+    body = await api(last ? `/api/chats/${id}?after=${last.id}` : `/api/chats/${id}`);
+  } catch (err) {
+    if (id !== current) return; // the chat closed, or went, while it loaded
+    throw err;
+  }
   if (id !== current || view !== shown) return; // another load replaced the view
   if (!opened && last && !body.reset && body.chat.revision !== view.revision) {
     body = await api(`/api/chats/${id}`);
@@ -562,18 +568,23 @@ document.getElementById("cwd-form").addEventListener("submit", async (e) => {
   }
 });
 
+// A chat with no messages and no work goes without a question: nothing in it can be lost.
 async function deleteChat(c) {
-  const work = c.running || c.tasks.length ? " Claude stops, with its background work." : "";
-  if (!confirm(`Delete "${c.title}"? Its messages and attached files go.${work} Claude keeps its own session file, so the session still shows under Sessions.`)) return;
+  const idle = !c.running && !c.tasks.length;
+  const work = idle ? "" : ` ${c.agent} stops, with its background work.`;
+  if (!(c.empty && idle) && !confirm(`Delete "${c.title}"? Its messages and attached files go.${work} ${c.agent} keeps its own session file.`)) return;
+  // The chat closes before the delete, so a reload that the delete causes does not ask for it.
+  const wasOpen = c.id === current;
+  if (wasOpen) {
+    current = null;
+    document.getElementById("stop").hidden = true;
+    history.replaceState(null, "", location.pathname);
+  }
   try {
     await api(`/api/chats/${c.id}/delete`, {});
-    if (c.id === current) {
-      current = null;
-      document.getElementById("stop").hidden = true;
-      history.replaceState(null, "", location.pathname);
-    }
     await refresh();
   } catch (err) {
+    if (wasOpen) current = c.id;
     showError(err.message);
   }
 }

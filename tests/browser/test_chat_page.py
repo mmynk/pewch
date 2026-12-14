@@ -145,3 +145,39 @@ async def test_back_at_the_bottom_a_long_chat_drops_its_older_pages(page, store)
     await expect(messages).to_have_count(150)
     await expect(messages.first).to_have_text("message 251")
     await expect(page.locator("#older")).to_be_visible()
+
+
+async def test_an_empty_chat_goes_at_once_with_no_question_and_no_error(page):
+    asked = []
+
+    async def answer(dialog):
+        asked.append(dialog.message)
+        await dialog.dismiss()
+
+    page.on("dialog", answer)
+    await page.goto("/chat")
+    await page.click("#new")
+    await expect(page.locator("#chats li")).to_have_count(1)
+    await page.hover("#chats li")
+    await page.click("#chats li .del")
+    await expect(page.locator("#chats li")).to_have_count(0)
+    await page.wait_for_timeout(300)
+    assert (asked, await page.locator("#banner").is_hidden()) == ([], True)
+
+
+async def test_a_chat_with_messages_asks_before_it_goes(page):
+    asked = []
+
+    async def answer(dialog):
+        asked.append(dialog.message)
+        await dialog.accept()
+
+    page.on("dialog", answer)
+    await page.goto("/chat")
+    await send(page, "hello")
+    await expect(page.locator(".msg.assistant")).to_have_text("new 1: hello")
+    await page.hover("#chats li")
+    await page.click("#chats li .del")
+    await expect(page.locator("#chats li")).to_have_count(0)
+    await page.wait_for_timeout(300)
+    assert (len(asked), await page.locator("#banner").is_hidden()) == (1, True)

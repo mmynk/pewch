@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     role TEXT NOT NULL,
     text TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS chat_messages_by_chat ON chat_messages (chat_id, id);
 """
 
 CHAT_ROLES = ("user", "assistant", "tool", "error")
@@ -292,6 +293,12 @@ class Store:
             (*args, -1 if limit is None else limit),
         ).fetchall()
         return [{"id": i, "at": at, "role": role, "text": text} for i, at, role, text in rows[::-1]]
+
+    def has_messages(self, chat_id: str) -> bool:
+        row = self._db.execute(
+            "SELECT 1 FROM chat_messages WHERE chat_id = ? LIMIT 1", (chat_id,)
+        ).fetchone()
+        return row is not None
 
     def has_older_messages(self, chat_id: str, message_id: int) -> bool:
         row = self._db.execute(
