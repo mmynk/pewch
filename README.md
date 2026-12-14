@@ -10,8 +10,23 @@ and the state of its code reviews. The tracker only reads from outside systems.
 uv run tracker
 ```
 
-The core holds no project of its own. It loads each Python package in `plugins/`, a folder
-that git ignores. See "Add a project".
+The tracker keeps everything in one folder, its home: `~/.tracker`, or `$TRACKER_HOME`. Only
+your user can open it.
+
+| In the home | What it is |
+|---|---|
+| `config.toml` | Your defaults for the options below. A key is an option name without the dashes. An option on the command line wins. |
+| `tracker.db`, `tracker.log` | The database and the log. |
+| `tracker.sock` | The Unix socket the server listens on. |
+| `plugins/` | Your projects and extensions. See "Add a project". The core holds none of its own. |
+| `hosts/` | Sockets that other hosts forward here. See "Other hosts". |
+| `uploads/`, `run/` | Files attached to chats, and one folder for each running Claude. |
+
+```toml
+# ~/.tracker/config.toml
+chat-cwd = "~/src"
+interval = 600
+```
 
 The page uses three fonts: Merriweather for answers, Instrument Sans for the rest and JetBrains
 Mono for code. They stay out of git. Download them once, or the page uses system fonts:
@@ -39,27 +54,27 @@ background tasks. On start, the server finds each folder, checks that its proces
 Claude from that folder, and reads the events from where the last server stopped. A message
 that waits in the queue during a restart is lost, because only the server holds it.
 
-The server listens on a Unix socket, `$XDG_RUNTIME_DIR/tracker/tracker.sock`. Its folder is
-open to your user only, so no other account on the desktop can reach the tracker. That
-matters because a chat runs Claude as you. To open it from a laptop, forward a local port to
-the socket and open <http://localhost:8765>:
+The server listens on the Unix socket `~/.tracker/tracker.sock`. Its folder is open to your
+user only, so no other account on the desktop can reach the tracker. That matters because a
+chat runs Claude as you. To open it from a laptop, forward a local port to the socket and open
+<http://localhost:8765>:
 
 ```sh
-ssh -L 8765:/run/user/<uid>/tracker/tracker.sock <host>
+ssh -L 8765:/home/<user>/.tracker/tracker.sock <host>
 ```
 
-`<uid>` is the output of `id -u` on the desktop. `--port` adds TCP on 127.0.0.1,
+ssh needs the full path on the desktop. `--port` adds TCP on 127.0.0.1,
 which every local account can reach; use it only on a desktop that no one else uses.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--socket` | `$XDG_RUNTIME_DIR/tracker/tracker.sock` | Unix socket. The tracker makes its folder private. |
+| `--socket` | `~/.tracker/tracker.sock` | Unix socket. The tracker makes its folder private. |
 | `--port` | off | Also listen on this port on 127.0.0.1. Every local account can reach it. |
-| `--db` | `~/.local/share/tracker/tracker.db` | SQLite file. Keep it out of the repo. |
+| `--db` | `~/.tracker/tracker.db` | SQLite file. The log, uploads and run folders go next to it. |
 | `--interval` | `300` | Seconds between syncs. "Refresh now" starts one at once. |
 | `--chat-cwd` | `~` | Folder where chat sessions run. |
 | `--claude-command` | `claude` | Command that starts Claude Code. |
-| `--hosts` | `$XDG_RUNTIME_DIR/tracker/hosts` | Folder where other hosts forward their tracker socket. |
+| `--hosts` | `~/.tracker/hosts` | Folder where other hosts forward their tracker socket. |
 | `--name` | the short host name | The name of this host on the page. |
 | `--reload` | off | Restart the server when a file in `tracker/` changes. Open pages reload by themselves. A file with a syntax error does not restart it, so the running server stays up. |
 
@@ -73,10 +88,10 @@ hosts whose forward is up. On each host, keep the forward open with autossh:
 
 ```sh
 AUTOSSH_GATETIME=0 autossh -M 0 -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 \
-  -R /run/user/<uid>/tracker/hosts/<name>.sock:/run/user/<uid>/tracker/tracker.sock <hub>
+  -R /home/<user>/.tracker/hosts/<name>.sock:/home/<user>/.tracker/tracker.sock <hub>
 ```
 
-`<uid>` is `id -u` on the hub, then on the host. `<name>` holds lowercase letters, digits and
+The first path is on the hub, the second on the host. `<name>` holds lowercase letters, digits and
 `-`. When a forward ends, ssh leaves its socket on the hub, and a new forward to that path
 fails. The hub removes a socket that nothing listens on within 5 seconds, so autossh gets
 through on a later try. The page shows only this host.
@@ -106,7 +121,7 @@ flowchart LR
 Send rows to the import endpoint. `GET /api/format` gives the full format.
 
 ```sh
-curl -s --unix-socket "$XDG_RUNTIME_DIR/tracker/tracker.sock" http://localhost/api/import \
+curl -s --unix-socket ~/.tracker/tracker.sock http://localhost/api/import \
   -H "Content-Type: application/json" -d '{
   "project": "ops",
   "tasks": [{
@@ -209,17 +224,17 @@ inline scripts.
 
 ## Add a project
 
-Make a package folder in `plugins/`, or keep it in its own repository and link it there. Add
-one file per project. The core finds each module at start-up. A module whose name starts with
-`_` holds helpers, and the core does not load it. A folder in `plugins/` that is not a package
-stops the start, so a plugin is never left out in silence.
+Make a package folder in `~/.tracker/plugins/`, or keep it in its own repository and link it
+there. Add one file per project. The core finds each module at start-up. A module whose name
+starts with `_` holds helpers, and the core does not load it. A folder in `plugins/` that is not
+a package stops the start, so a plugin is never left out in silence.
 
 ```sh
-mkdir -p plugins && ln -s ~/my-plugins/my_plugins plugins/
+mkdir -p ~/.tracker/plugins && ln -s ~/my-plugins/my_plugins ~/.tracker/plugins/
 ```
 
 ```python
-# plugins/my_plugins/ops.py
+# ~/.tracker/plugins/my_plugins/ops.py
 from tracker.plugins import Plugin
 
 PLUGIN = Plugin(name="ops", label="Ops")

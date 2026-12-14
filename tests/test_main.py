@@ -1,10 +1,11 @@
 import os
 import socket
 import stat
+from pathlib import Path
 
 import pytest
 
-from tracker.__main__ import HOST, listen_args, prepare_socket
+from tracker.__main__ import HOST, listen_args, parse_args, prepare_socket
 
 
 def test_the_default_listens_only_on_the_socket(tmp_path):
@@ -40,3 +41,21 @@ def test_a_running_server_is_not_replaced(tmp_path):
         with pytest.raises(SystemExit, match="another tracker listens"):
             prepare_socket(path)
     assert path.exists()
+
+
+def test_every_file_lives_in_the_home(tmp_path):
+    args = parse_args([], tmp_path)
+    assert (args.db, args.socket, args.hosts) == (
+        tmp_path / "tracker.db",
+        tmp_path / "tracker.sock",
+        tmp_path / "hosts",
+    )
+
+
+def test_config_sets_the_defaults_and_the_command_line_wins(tmp_path):
+    (tmp_path / "config.toml").write_text('chat-cwd = "~/work"\ninterval = 60\nname = "hub"\n')
+    args = parse_args(["--interval", "5"], tmp_path)
+    assert (args.chat_cwd, args.interval, args.name) == (Path.home() / "work", 5.0, "hub")
+    (tmp_path / "config.toml").write_text('chat_dir = "~/work"\n')
+    with pytest.raises(SystemExit):
+        parse_args([], tmp_path)

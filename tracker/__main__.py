@@ -1,7 +1,8 @@
-"""Start the tracker: `tracker --db PATH`.
+"""Start the tracker: `tracker`.
 
-It listens on a Unix socket in a folder that only this user can open, so no other account on
-the host can reach it. TCP on 127.0.0.1 is opt-in with --port: any local account can reach that.
+The tracker keeps its database, log, files, socket, plugins and config.toml in one folder,
+TRACKER_HOME or ~/.tracker, that only this user can open. So no other account on the host can
+reach it. TCP on 127.0.0.1 is opt-in with --port: any local account can reach that.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import os
 import shlex
 import socket
 import sys
+import tomllib
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -47,10 +49,12 @@ def log_to_file(path: Path) -> None:
     logging.info("log file: %s", path)
 
 
-def runtime_dir() -> Path:
-    runtime = os.environ.get("XDG_RUNTIME_DIR")
-    base = Path(runtime) if runtime else Path.home() / ".local" / "state"
-    return base / "tracker"
+def tracker_home() -> Path:
+    return Path(os.environ.get("TRACKER_HOME") or Path.home() / ".tracker").expanduser()
+
+
+def a_path(value: str) -> Path:
+    return Path(value).expanduser()
 
 
 def prepare_socket(path: Path) -> None:
@@ -72,21 +76,14 @@ def listen_args(sock: Path, port: int | None) -> dict[str, object]:
     return {"path": str(sock), "host": HOST, "port": port}
 
 
-def default_db() -> Path:
-    base = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
-    return Path(base) / "tracker" / "tracker.db"
-
-
-def default_chat_cwd() -> Path:
-    return Path.home()
-
-
-def main() -> None:
+def parse_args(argv: list[str], home: Path) -> argparse.Namespace:
+    """Each option takes its default from config.toml in the home, then from the command
+    line. A key there is an option name without the dashes."""
     parser = argparse.ArgumentParser(prog="tracker", description=__doc__)
     parser.add_argument(
         "--socket",
-        type=Path,
-        default=runtime_dir() / "tracker.sock",
+        type=a_path,
+        default=home / "tracker.sock",
         help="Unix socket to listen on; its folder is made private to this user",
     )
     parser.add_argument(
@@ -94,12 +91,12 @@ def main() -> None:
         type=int,
         help="also listen on this TCP port on 127.0.0.1; every local account can reach it",
     )
-    parser.add_argument("--db", type=Path, default=default_db())
+    parser.add_argument("--db", type=a_path, default=home / "tracker.db")
     parser.add_argument("--interval", type=float, default=300.0, help="seconds between syncs")
     parser.add_argument(
         "--chat-cwd",
-        type=Path,
-        default=default_chat_cwd(),
+        type=a_path,
+        default=Path.home(),
         help="folder where chat sessions run; Claude reads files from here",
     )
     parser.add_argument(
@@ -109,19 +106,19 @@ def main() -> None:
     )
     parser.add_argument(
         "--log-file",
-        type=Path,
+        type=a_path,
         help="file for warnings and errors; default tracker.log next to the database",
     )
     parser.add_argument(
         "--claude-projects",
-        type=Path,
+        type=a_path,
         default=Path.home() / ".claude" / "projects",
         help="folder that holds the Claude Code session transcripts",
     )
     parser.add_argument(
         "--hosts",
-        type=Path,
-        default=runtime_dir() / "hosts",
+        type=a_path,
+        default=home / "hosts",
         help="folder where other hosts forward their tracker socket, as NAME.sock",
     )
     parser.add_argument(
@@ -134,15 +131,33 @@ def main() -> None:
         action="store_true",
         help="restart the server when the tracker source changes; open pages reload too",
     )
-    args = parser.parse_args()
+    config = home / "config.toml"
+    if config.is_file():
+        values = tomllib.loads(config.read_text(encoding="utf-8"))
+        known = set(vars(parser.parse_args([])))
+        defaults = {key.replace("-", "_"): value for key, value in values.items()}
+        if unknown := sorted(set(defaults) - known):
+            parser.error(f"{config}: unknown option {', '.join(unknown)}")
+        parser.set_defaults(**defaults)
+    return parser.parse_args(argv)
+
+
+def main() -> None:
+    home = tracker_home()
+    home.mkdir(parents=True, exist_ok=True)
+    os.chmod(home, 0o700)
+    args = parse_args(sys.argv[1:], home)
+    plugin_packages = packages(home / "plugins")
     logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
     if args.reload:
-        supervise([a for a in sys.argv[1:] if a != "--reload"], [p.resolve() for p in packages()])
+        supervise(
+            [a for a in sys.argv[1:] if a != "--reload"], [p.resolve() for p in plugin_packages]
+        )
         return
     log_to_file(args.log_file or args.db.parent / "tracker.log")
 
     store = Store(args.db)
-    registry = load(packages())
+    registry = load(plugin_packages)
     plugins = registry.projects
     set_text_links(registry.text_links())
     set_id_links(registry.id_links())
