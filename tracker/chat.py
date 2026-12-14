@@ -439,8 +439,8 @@ class ChatRunner:
             raise ChatError(f"cannot start {harness.label}: {harness.command[0]} not found")
         folder = self._new_folder(chat_id)
         try:
-            args = harness.argv(chat["session_id"], resume, chat.get("fork_from"))
-            proc, pipe = await self._spawn(folder, cwd, [*harness.command, *args])
+            command = harness.launch(chat["session_id"], resume, chat.get("fork_from"))
+            proc, pipe = await self._spawn(folder, cwd, command)
         except OSError as err:
             shutil.rmtree(folder, ignore_errors=True)
             raise ChatError(f"cannot start {harness.label}: {err}") from None

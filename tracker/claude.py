@@ -196,8 +196,8 @@ class Claude:
     def __init__(self, command: Sequence[str] = ("claude",)):
         self.command = list(command)
 
-    def argv(self, session_id: str, resume: bool, fork_from: str | None) -> list[str]:
-        return claude_args(session_id, resume, fork_from)
+    def launch(self, session_id: str, resume: bool, fork_from: str | None) -> list[str]:
+        return [*self.command, *claude_args(session_id, resume, fork_from)]
 
     def user(self, text: str) -> bytes:
         return user_line(text)

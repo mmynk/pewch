@@ -641,9 +641,9 @@ class AgentPicksTheId(claude.Claude):
         super().__init__(FAKE_CLAUDE)
         self.sessions = []
 
-    def argv(self, session_id, resume, fork_from):
+    def launch(self, session_id, resume, fork_from):
         self.sessions.append((session_id, resume))
-        return super().argv(session_id, resume, fork_from)
+        return super().launch(session_id, resume, fork_from)
 
     def parse(self, line):
         return [Started("agent-7") if isinstance(e, Started) else e for e in super().parse(line)]

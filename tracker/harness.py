@@ -96,18 +96,20 @@ Event = (
 
 
 class Harness(Protocol):
-    """One coding agent's protocol. The runner starts `command` plus `argv(...)` behind a named
-    pipe and an event file, writes the lines that these methods give, and reads events through
-    parse."""
+    """One coding agent's protocol. The runner starts `launch(...)` behind a named pipe and an
+    event file, writes the lines that these methods give, and reads events through parse."""
 
     label: str
     """The agent's name in messages, for example "Claude"."""
     command: list[str]
+    """The agent's own command. The runner checks that its program exists before a launch."""
 
     name: str
     """The key that a chat stores, for example "claude"."""
 
-    def argv(self, session_id: str, resume: bool, fork_from: str | None) -> list[str]: ...
+    def launch(self, session_id: str, resume: bool, fork_from: str | None) -> list[str]:
+        """The whole command line for one process, which can put a bridge in front of the
+        agent."""
 
     def user(self, text: str) -> bytes: ...
 
