@@ -55,8 +55,11 @@ async def test_a_new_chat_runs_the_picked_agent(page):
     await expect(page.locator(".msg.assistant")).to_have_text("turn 1: hello")
     await expect(page.locator("#cwd")).to_contain_text("Codex reads in ")
     await expect(page.locator("#chats .when")).to_contain_text("Codex · ")
-    await page.reload()
+    await expect(page.locator("#agent")).to_be_hidden()
+    await page.click("#new")
+    await expect(page.locator("#agent")).to_be_visible()
     await expect(page.locator("#agent")).to_have_value("codex")
+    await expect(page.locator("#chats li")).to_have_count(1)
 
 
 async def test_a_new_chat_works_in_the_folder_of_the_last_open_chat(page, store, tmp_path):
@@ -147,7 +150,7 @@ async def test_back_at_the_bottom_a_long_chat_drops_its_older_pages(page, store)
     await expect(page.locator("#older")).to_be_visible()
 
 
-async def test_an_empty_chat_goes_at_once_with_no_question_and_no_error(page):
+async def test_an_empty_chat_goes_at_once_with_no_question_and_no_error(page, store):
     asked = []
 
     async def answer(dialog):
@@ -155,8 +158,8 @@ async def test_an_empty_chat_goes_at_once_with_no_question_and_no_error(page):
         await dialog.dismiss()
 
     page.on("dialog", answer)
-    await page.goto("/chat")
-    await page.click("#new")
+    store.create_chat("c1")
+    await page.goto("/chat#c1")
     await expect(page.locator("#chats li")).to_have_count(1)
     await page.hover("#chats li")
     await page.click("#chats li .del")

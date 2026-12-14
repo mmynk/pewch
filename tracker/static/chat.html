@@ -27,10 +27,7 @@
 <div id="banner" class="banner" hidden></div>
 <div class="chat">
   <aside>
-    <div class="new-row">
-      <button id="new" class="primary" type="button">New chat</button>
-      <select id="agent" class="agent" aria-label="Agent for new chats" hidden></select>
-    </div>
+    <button id="new" class="primary" type="button">New chat</button>
     <button id="notify" class="link small" type="button" hidden></button>
     <h2>Chats here</h2>
     <ol id="chats"></ol>
@@ -42,7 +39,7 @@
   </aside>
   <main>
     <div id="empty" class="hint">
-      <p>Ask Claude about the code and docs on this desktop, or pick up a session.</p>
+      <p>Ask about the code and docs on this desktop, or pick up a session.</p>
     </div>
     <div id="log" class="log" hidden>
       <button id="older" class="older" type="button" hidden>Load older messages</button>
@@ -57,6 +54,7 @@
         <div class="actions">
           <button id="attach" class="icon-button" type="button" title="Attach files" aria-label="Attach files"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
           <input id="file" type="file" multiple hidden>
+          <select id="agent" class="agent" aria-label="Agent for this chat" hidden></select>
           <span id="state" class="mute"></span>
           <button id="stop" type="button" hidden>Stop</button>
           <button id="send" class="primary" type="submit">Send</button>

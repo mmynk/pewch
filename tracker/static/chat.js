@@ -445,6 +445,7 @@ function render({ opened, rebuild, added }) {
   const log = document.getElementById("log");
   const { chat } = view;
   showFolder(chat.cwd, chat.session_started || Boolean(chat.fork_from), chat.agent);
+  drawAgents();
   localStorage.setItem(LAST_FOLDER, chat.cwd);
   const atBottom = nearBottom(log);
   const top = log.scrollTop;
@@ -492,10 +493,11 @@ function nextFolder() {
   return localStorage.getItem(LAST_FOLDER) || recentFolders.latest || recentFolders.fallback;
 }
 
-// New chats use the picked agent. The picker shows only when this host has more than one.
+// A chat keeps the agent that it started with, so the picker shows only before the first
+// message, and only when this host has more than one agent.
 function drawAgents() {
   const select = document.getElementById("agent");
-  select.hidden = agents.length < 2;
+  select.hidden = Boolean(current) || agents.length < 2;
   const names = agents.map((a) => a.name);
   if (select.dataset.names !== names.join()) {
     select.dataset.names = names.join();
@@ -589,12 +591,13 @@ async function deleteChat(c) {
   }
 }
 
+// The chat itself starts with its first message, in the agent picked by then.
 document.getElementById("new").addEventListener("click", async () => {
-  try {
-    await open(await newChat());
-  } catch (err) {
-    showError(err.message);
-  }
+  current = null;
+  document.getElementById("stop").hidden = true;
+  history.replaceState(null, "", location.pathname);
+  await refresh();
+  document.getElementById("text").focus();
 });
 
 document.getElementById("composer").addEventListener("submit", async (e) => {
