@@ -115,5 +115,5 @@ class Hosts:
                 return response
         except aiohttp.ClientConnectorError as err:
             raise web.HTTPBadGateway(text=f"host {name} does not answer") from err
-        except aiohttp.ServerDisconnectedError as err:
+        except aiohttp.ClientError as err:
             raise web.HTTPBadGateway(text=f"the tracker on {name} does not answer") from err

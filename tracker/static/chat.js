@@ -10,6 +10,8 @@ let recentFolders = { latest: "", fallback: "" };
 const LAST_FOLDER = "chat.folder";
 const LAST_AGENT = "chat.agent";
 let agents = [];
+let hostName = "";
+let farHosts = [];
 let recentWorkspaces = [];
 let suggested = [];
 let suggestTimer = 0;
@@ -142,31 +144,57 @@ function oneAtATime(fn) {
 // The sidebar and the folder list, drawn again only when what they show changes.
 let listKey = "";
 
+// Other hosts reach this page through the hub, each under /h/NAME. A host that does not answer
+// shows why instead of its chats.
+async function loadHosts() {
+  const body = await api("/api/hosts");
+  hostName = body.name;
+  farHosts = body.hosts;
+}
+
+function farChats() {
+  return Promise.all(farHosts.map((name) => api(`/h/${name}/api/chats`).then(
+    (b) => ({ name, chats: b.chats }),
+    (err) => ({ name, error: err.message.split("\n")[0] || "no answer" }))));
+}
+
+function chatItem(c, far) {
+  return h("li", { class: !far && c.id === current ? "on" : "", onclick: far ? null : () => open(c.id) },
+    far ? null : h("button", {
+      type: "button", class: "del", title: "Delete chat", "aria-label": `Delete ${c.title}`,
+      onclick: (e) => { e.stopPropagation(); deleteChat(c); },
+    }, icon("trash")),
+    h("div", { class: "title" }, c.title),
+    h("div", { class: "when" },
+      agents.length > 1 ? `${c.agent} · ` : null,
+      c.running ? h("span", { class: "busy" }, "working · ") : null,
+      c.tasks.length ? h("span", { class: "busy" }, `${c.tasks.length} in background · `) : null,
+      ago(c.updated_at)));
+}
+
+function chatKey(chats) {
+  return chats.map((c) => [c.id, c.title, c.agent, c.running, c.tasks.length, ago(c.updated_at)]);
+}
+
 const loadList = oneAtATime(async () => {
-  const body = await api("/api/chats");
+  const [body, far] = await Promise.all([api("/api/chats"), farChats()]);
   trackTurns(body.chats);
   recentFolders = { latest: body.workspaces[0] || body.cwd, fallback: body.cwd };
   agents = body.agents;
   drawAgents();
   if (!current) showFolder(nextFolder(), false);
-  const key = JSON.stringify([current, body.workspaces, agents,
-    body.chats.map((c) => [c.id, c.title, c.agent, c.running, c.tasks.length, ago(c.updated_at)])]);
+  const key = JSON.stringify([current, body.workspaces, agents, hostName, chatKey(body.chats),
+    far.map((f) => [f.name, f.error, f.chats && chatKey(f.chats)])]);
   if (key === listKey) return;
   listKey = key;
   recentWorkspaces = body.workspaces;
   drawFolderOptions();
-  document.getElementById("chats").replaceChildren(...body.chats.map((c) =>
-    h("li", { class: c.id === current ? "on" : "", onclick: () => open(c.id) },
-      h("button", {
-        type: "button", class: "del", title: "Delete chat", "aria-label": `Delete ${c.title}`,
-        onclick: (e) => { e.stopPropagation(); deleteChat(c); },
-      }, icon("trash")),
-      h("div", { class: "title" }, c.title),
-      h("div", { class: "when" },
-        agents.length > 1 ? `${c.agent} · ` : null,
-        c.running ? h("span", { class: "busy" }, "working · ") : null,
-        c.tasks.length ? h("span", { class: "busy" }, `${c.tasks.length} in background · `) : null,
-        ago(c.updated_at)))));
+  setText(document.getElementById("here"), far.length ? `Chats on ${hostName}` : "Chats here");
+  document.getElementById("chats").replaceChildren(...body.chats.map((c) => chatItem(c, false)));
+  document.getElementById("far").replaceChildren(...far.map((f) => h("section", { class: "host" },
+    h("h2", {}, `Chats on ${f.name}`),
+    f.error ? h("p", { class: "far-error mute small" }, `Cannot reach ${f.name}: ${f.error}`)
+      : h("ol", { class: "chats" }, ...f.chats.map((c) => chatItem(c, true))))));
 });
 
 // Each "html" value comes from the server's Markdown renderer, which escapes raw HTML.
@@ -751,6 +779,7 @@ document.getElementById("stop").addEventListener("click", cancel);
 
 liveEvents({
   version: refresh,
+  hosts: () => loadHosts().then(refresh),
   open: refresh, // events sent while the stream was down are lost
   live: (e) => {
     if (JSON.parse(e.data).chat === current) loadChat();
@@ -761,4 +790,5 @@ liveEvents({
   },
 });
 refresh();
+loadHosts().then(refresh, () => {});
 loadSessions();
