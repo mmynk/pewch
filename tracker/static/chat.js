@@ -144,12 +144,53 @@ function oneAtATime(fn) {
 // The sidebar and the folder list, drawn again only when what they show changes.
 let listKey = "";
 
-// Other hosts reach this page through the hub, each under /h/NAME. A host that does not answer
-// shows why instead of its chats.
+// Other hosts reach this page through the hub, each under /h/NAME. A chat on another host goes
+// by "NAME/ID" in `current` and in the address; a chat here goes by its id alone.
+function where(key) {
+  const slash = key.indexOf("/");
+  return slash < 0 ? { host: "", id: key } : { host: key.slice(0, slash), id: key.slice(slash + 1) };
+}
+
+function hostBase(key) {
+  const { host } = where(key || "");
+  return host ? `/h/${host}` : "";
+}
+
+function chatUrl(key, rest = "") {
+  return `${hostBase(key)}/api/chats/${where(key).id}${rest}`;
+}
+
+// Each other host has its own event stream, through the hub.
+const farStreams = new Map();
+
+function followHosts() {
+  for (const [name, close] of farStreams) {
+    if (!farHosts.includes(name)) {
+      close();
+      farStreams.delete(name);
+    }
+  }
+  for (const name of farHosts.filter((n) => !farStreams.has(n))) {
+    farStreams.set(name, liveEvents({
+      version: refresh,
+      open: refresh,
+      live: (e) => {
+        if (`${name}/${JSON.parse(e.data).chat}` === current) loadChat();
+      },
+      draft: (e) => {
+        const { chat, text } = JSON.parse(e.data);
+        if (`${name}/${chat}` === current) showDraft(text);
+      },
+    }, `/h/${name}/api/events`, false));
+  }
+}
+
+// A host that does not answer shows why instead of its chats.
 async function loadHosts() {
   const body = await api("/api/hosts");
   hostName = body.name;
   farHosts = body.hosts;
+  followHosts();
 }
 
 function farChats() {
@@ -158,9 +199,10 @@ function farChats() {
     (err) => ({ name, error: err.message.split("\n")[0] || "no answer" }))));
 }
 
-function chatItem(c, far) {
-  return h("li", { class: !far && c.id === current ? "on" : "", onclick: far ? null : () => open(c.id) },
-    far ? null : h("button", {
+function chatItem(c, host) {
+  const key = host ? `${host}/${c.id}` : c.id;
+  return h("li", { class: key === current ? "on" : "", onclick: () => open(key) },
+    host ? null : h("button", {
       type: "button", class: "del", title: "Delete chat", "aria-label": `Delete ${c.title}`,
       onclick: (e) => { e.stopPropagation(); deleteChat(c); },
     }, icon("trash")),
@@ -190,11 +232,11 @@ const loadList = oneAtATime(async () => {
   recentWorkspaces = body.workspaces;
   drawFolderOptions();
   setText(document.getElementById("here"), far.length ? `Chats on ${hostName}` : "Chats here");
-  document.getElementById("chats").replaceChildren(...body.chats.map((c) => chatItem(c, false)));
+  document.getElementById("chats").replaceChildren(...body.chats.map((c) => chatItem(c, "")));
   document.getElementById("far").replaceChildren(...far.map((f) => h("section", { class: "host" },
     h("h2", {}, `Chats on ${f.name}`),
     f.error ? h("p", { class: "far-error mute small" }, `Cannot reach ${f.name}: ${f.error}`)
-      : h("ol", { class: "chats" }, ...f.chats.map((c) => chatItem(c, true))))));
+      : h("ol", { class: "chats" }, ...f.chats.map((c) => chatItem(c, f.name))))));
 });
 
 // Each "html" value comes from the server's Markdown renderer, which escapes raw HTML.
@@ -332,9 +374,6 @@ document.getElementById("older").addEventListener("click", () => loadOlder().cat
 
 // The open chat's loaded messages: the newest page, plus each older page the reader scrolled
 // up to. A load after that asks only for newer messages. A changed revision means a message
-// went away, so the page loads the newest page again.
-// The open chat's loaded messages: the newest page, plus each older page the reader scrolled
-// up to. A load after that asks only for newer messages. A changed revision means a message
 // went away, so the page loads the newest page again. Back at the bottom, a chat that holds
 // more than MAX_LOADED messages drops all but the newest KEPT, as chat apps do.
 let view = null; // { id, messages, more, revision, chat, draft }
@@ -357,14 +396,14 @@ const loadChat = oneAtATime(async () => {
   const last = opened ? null : shown.messages.at(-1);
   let body;
   try {
-    body = await api(last ? `/api/chats/${id}?after=${last.id}` : `/api/chats/${id}`);
+    body = await api(chatUrl(id, last ? `?after=${last.id}` : ""));
   } catch (err) {
     if (id !== current) return; // the chat closed, or went, while it loaded
     throw err;
   }
   if (id !== current || view !== shown) return; // another load replaced the view
   if (!opened && last && !body.reset && body.chat.revision !== view.revision) {
-    body = await api(`/api/chats/${id}`);
+    body = await api(chatUrl(id));
     if (id !== current || view !== shown) return;
   }
   const rebuild = opened || !last || "more" in body;
@@ -389,7 +428,7 @@ async function prependOlder() {
   if (!view || !view.more) return;
   const { id } = view;
   const first = view.messages[0].id;
-  const body = await api(`/api/chats/${id}?before=${first}`);
+  const body = await api(chatUrl(id, `?before=${first}`));
   if (!view || view.id !== id || view.messages[0].id !== first) return;
   view.messages.unshift(...body.messages);
   view.more = body.more;
@@ -478,7 +517,7 @@ function render({ opened, rebuild, added }) {
   const { chat } = view;
   showFolder(chat.cwd, chat.session_started || Boolean(chat.fork_from), chat.agent);
   drawAgents();
-  localStorage.setItem(LAST_FOLDER, chat.cwd);
+  if (!where(current).host) localStorage.setItem(LAST_FOLDER, chat.cwd);
   const atBottom = nearBottom(log);
   const top = log.scrollTop;
   sent = view.messages.filter((m) => m.role === "user" && !m.text.startsWith("<")).map((m) => m.text);
@@ -596,7 +635,7 @@ async function suggestFolders() {
   const input = document.getElementById("cwd-input");
   const typed = input.value;
   try {
-    const body = await api(`/api/folders?prefix=${encodeURIComponent(typed)}`);
+    const body = await api(`${hostBase(current)}/api/folders?prefix=${encodeURIComponent(typed)}`);
     if (input.value !== typed) return;
     suggested = body.folders;
     drawFolderOptions();
@@ -634,7 +673,7 @@ document.getElementById("cwd-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const cwd = document.getElementById("cwd-input").value.trim();
   try {
-    if (current) await api(`/api/chats/${current}/cwd`, { cwd });
+    if (current) await api(chatUrl(current, "/cwd"), { cwd });
     else current = (await api("/api/chats", newChatBody(cwd))).id;
     localStorage.setItem(LAST_FOLDER, cwd);
     editFolder(false);
@@ -683,7 +722,7 @@ document.getElementById("composer").addEventListener("submit", async (e) => {
   try {
     if (!current) current = await newChat();
     const files = await attachedPaths();
-    await api(`/api/chats/${current}/messages`, { text, files });
+    await api(chatUrl(current, "/messages"), { text, files });
     box.value = "";
     clearAttached();
     recall = { index: -1, draft: "" };
@@ -744,7 +783,7 @@ sessionsBox.addEventListener("toggle", () => {
 
 // Takes back the waiting messages and puts their text in the box, newest last.
 async function takeBack(id) {
-  const { texts } = await api(`/api/chats/${current}/queue/cancel`, id ? { id } : {});
+  const { texts } = await api(chatUrl(current, "/queue/cancel"), id ? { id } : {});
   if (!texts.length) return false;
   putBack(texts);
   await loadChat();
@@ -767,7 +806,7 @@ async function cancel() {
     if (held.length && await takeBack()) return;
     const n = background.length;
     if (n && !confirm(`Stop also ends the ${n === 1 ? "background task" : `${n} background tasks`} of this chat. Stop?`)) return;
-    const { restored } = await api(`/api/chats/${current}/stop`, { undo: true });
+    const { restored } = await api(chatUrl(current, "/stop"), { undo: true });
     if (restored) putBack([restored]);
     await loadChat();
   } catch (err) {

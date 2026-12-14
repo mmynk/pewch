@@ -61,3 +61,20 @@ async def test_a_host_that_does_not_answer_says_so(page, store, tmp_path):
         "Cannot reach far: the tracker on far does not answer"
     )
     mute.close()
+
+
+async def test_a_chat_on_another_host_opens_and_answers_live(page, store, far):
+    far.create_chat("f1", title="far chat")
+    await page.goto("/chat")
+    await page.click("#far li")
+    await expect(page).to_have_url("/chat#far/f1")
+    await page.fill("#text", "hello")
+    await page.press("#text", "Enter")
+    await expect(page.locator(".msg.assistant")).to_have_text("new 1: hello")
+    await expect(page.locator("#far li.on .title")).to_have_text("far chat")
+    assert ([m["text"] for m in far.chat_messages("f1")], store.chats()) == (
+        ["hello", "Read /x/note.txt", "new 1: hello"],
+        [],
+    )
+    await page.reload()
+    await expect(page.locator(".msg.assistant")).to_have_text("new 1: hello")

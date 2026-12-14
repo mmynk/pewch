@@ -46,10 +46,11 @@ function shortDate(iso) {
 // The server's event stream, with a listener per event name. The server sends "ping" every
 // 25 seconds, so a stream with no event for a minute is dead even when the browser still
 // holds it open, as after sleep or a dropped tunnel. Then the page opens a new stream, and
-// each new stream fires "open". A changed boot id means new server code, so the page reloads.
+// each new stream fires "open". A changed boot id means new server code, so the page reloads;
+// a stream of another host passes reload false. The result closes the stream for good.
 const STALE_MS = 60000;
 
-function liveEvents(listeners) {
+function liveEvents(listeners, url = "/api/events", reload = true) {
   let source = null;
   let last = 0;
   let boot = null;
@@ -57,11 +58,11 @@ function liveEvents(listeners) {
   const connect = () => {
     if (source) source.close();
     seen();
-    source = new EventSource("/api/events");
+    source = new EventSource(url);
     source.addEventListener("ping", seen);
     source.addEventListener("boot", (e) => {
       seen();
-      if (boot !== null && e.data !== boot) location.reload();
+      if (reload && boot !== null && e.data !== boot) location.reload();
       boot = e.data;
     });
     for (const [name, listener] of Object.entries(listeners)) {
@@ -74,9 +75,17 @@ function liveEvents(listeners) {
   const check = () => {
     if (Date.now() - last > STALE_MS || source.readyState === EventSource.CLOSED) connect();
   };
-  setInterval(check, 15000);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
+  const visible = () => { if (!document.hidden) check(); };
+  const timer = setInterval(check, 15000);
+  document.addEventListener("visibilitychange", visible);
   window.addEventListener("focus", check);
   window.addEventListener("online", connect);
   connect();
+  return () => {
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange", visible);
+    window.removeEventListener("focus", check);
+    window.removeEventListener("online", connect);
+    source.close();
+  };
 }

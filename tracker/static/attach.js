@@ -45,7 +45,7 @@ async function attach(files) {
       continue;
     }
     item.upload = base64Of(file)
-      .then((data) => api(`/api/chats/${item.chat}/files`, { name: item.name, data }))
+      .then((data) => api(chatUrl(item.chat, "/files"), { name: item.name, data }))
       .then((saved) => {
         item.done = true;
         showAttached();
