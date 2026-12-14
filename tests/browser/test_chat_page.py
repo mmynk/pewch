@@ -184,3 +184,21 @@ async def test_a_chat_with_messages_asks_before_it_goes(page):
     await expect(page.locator("#chats li")).to_have_count(0)
     await page.wait_for_timeout(300)
     assert (len(asked), await page.locator("#banner").is_hidden()) == (1, True)
+
+
+async def test_the_folder_box_completes_a_path_with_tab(page, tmp_path):
+    (tmp_path / "work" / "tracker-one").mkdir(parents=True)
+    (tmp_path / "work" / "tracker-two").mkdir()
+    await page.goto("/chat")
+    await page.click("#cwd")
+    await page.fill("#cwd-input", f"{tmp_path}/wo")
+    await page.wait_for_timeout(400)
+    await page.press("#cwd-input", "Tab")
+    await expect(page.locator("#cwd-input")).to_have_value(f"{tmp_path}/work/")
+    await page.type("#cwd-input", "t")
+    await page.wait_for_timeout(400)
+    await page.press("#cwd-input", "Tab")
+    await expect(page.locator("#cwd-input")).to_have_value(f"{tmp_path}/work/tracker-")
+    options = page.locator("#workspaces option")
+    await expect(options.nth(0)).to_have_attribute("value", f"{tmp_path}/work/tracker-one/")
+    await expect(options.nth(1)).to_have_attribute("value", f"{tmp_path}/work/tracker-two/")

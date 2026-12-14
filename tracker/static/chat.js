@@ -10,6 +10,9 @@ let recentFolders = { latest: "", fallback: "" };
 const LAST_FOLDER = "chat.folder";
 const LAST_AGENT = "chat.agent";
 let agents = [];
+let recentWorkspaces = [];
+let suggested = [];
+let suggestTimer = 0;
 
 function showError(text) {
   const banner = document.getElementById("banner");
@@ -150,7 +153,8 @@ const loadList = oneAtATime(async () => {
     body.chats.map((c) => [c.id, c.title, c.agent, c.running, c.tasks.length, ago(c.updated_at)])]);
   if (key === listKey) return;
   listKey = key;
-  document.getElementById("workspaces").replaceChildren(...body.workspaces.map((w) => h("option", { value: w })));
+  recentWorkspaces = body.workspaces;
+  drawFolderOptions();
   document.getElementById("chats").replaceChildren(...body.chats.map((c) =>
     h("li", { class: c.id === current ? "on" : "", onclick: () => open(c.id) },
       h("button", {
@@ -546,14 +550,57 @@ function editFolder(on) {
   input.value = folder.cwd;
   input.focus();
   input.select();
+  suggestFolders();
 }
 
 document.getElementById("cwd").addEventListener("click", () => {
   if (!folder.fixed) editFolder(true);
 });
 document.getElementById("cwd-cancel").addEventListener("click", () => editFolder(false));
+
+// The folder box suggests the folders that complete the typed path, then the recent folders.
+function drawFolderOptions() {
+  const values = [...new Set([...suggested, ...recentWorkspaces])];
+  document.getElementById("workspaces").replaceChildren(...values.map((w) => h("option", { value: w })));
+}
+
+async function suggestFolders() {
+  const input = document.getElementById("cwd-input");
+  const typed = input.value;
+  try {
+    const body = await api(`/api/folders?prefix=${encodeURIComponent(typed)}`);
+    if (input.value !== typed) return;
+    suggested = body.folders;
+    drawFolderOptions();
+  } catch {
+    // The list stays as it was; the box still takes any path.
+  }
+}
+
+function commonStart(values) {
+  return values.reduce((a, b) => {
+    let n = 0;
+    while (n < a.length && a[n] === b[n]) n++;
+    return a.slice(0, n);
+  });
+}
+
+document.getElementById("cwd-input").addEventListener("input", () => {
+  clearTimeout(suggestTimer);
+  suggestTimer = setTimeout(suggestFolders, 120);
+});
+
+// Tab fills in as much of the path as every matching folder shares, as a shell does.
 document.getElementById("cwd-input").addEventListener("keydown", (e) => {
   if (e.key === "Escape") editFolder(false);
+  if (e.key !== "Tab" || e.shiftKey) return;
+  const input = e.target;
+  const matching = suggested.filter((s) => s.startsWith(input.value));
+  const common = matching.length ? commonStart(matching) : "";
+  if (common.length <= input.value.length) return;
+  e.preventDefault();
+  input.value = common;
+  suggestFolders();
 });
 document.getElementById("cwd-form").addEventListener("submit", async (e) => {
   e.preventDefault();

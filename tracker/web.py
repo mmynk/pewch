@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import contextlib
 import json
+import os
 import uuid
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -374,6 +376,35 @@ def _workspace(value: Any) -> str:
     return str(path)
 
 
+MAX_FOLDERS = 50
+
+
+def subfolders(typed: str) -> list[str]:
+    """The folders that complete the typed path, as the user typed it plus the name and a "/".
+    A name that starts with a dot shows only when the typed name does."""
+    if not typed.startswith(("/", "~/")):
+        return []
+    head, _, stem = typed.rpartition("/")
+    parent = Path(head + "/").expanduser()
+    try:
+        entries = list(os.scandir(parent))
+    except OSError:
+        return []
+    names = []
+    for entry in entries:
+        if not entry.name.startswith(stem) or entry.name.startswith(".") != stem.startswith("."):
+            continue
+        with contextlib.suppress(OSError):
+            if entry.is_dir():
+                names.append(entry.name)
+    return [f"{head}/{name}/" for name in sorted(names)[:MAX_FOLDERS]]
+
+
+async def list_folders(request: web.Request) -> web.Response:
+    typed = request.query.get("prefix", "")
+    return web.json_response({"folders": await asyncio.to_thread(subfolders, typed)})
+
+
 async def create_chat(request: web.Request) -> web.Response:
     body = await _json_object(request)
     cwd = _workspace(body["cwd"]) if body.get("cwd") is not None else None
@@ -616,6 +647,7 @@ def create_app(
     app.router.add_post("/api/refresh", post_refresh)
     app.router.add_get("/chat", chat_page)
     app.router.add_get("/api/chats", list_chats)
+    app.router.add_get("/api/folders", list_folders)
     app.router.add_post("/api/chats", create_chat)
     app.router.add_get("/api/chats/{chat_id}", get_chat)
     app.router.add_post("/api/chats/{chat_id}/messages", post_chat_message)

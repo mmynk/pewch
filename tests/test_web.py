@@ -530,3 +530,24 @@ async def test_a_chat_loads_in_pages(client, store, monkeypatch):
     store.delete_chat_message("c1", ids[4])
     assert await page(f"?after={ids[3]}") == ([], None, None, 1)
     assert (await client.get("/api/chats/c1?before=x")).status == 400
+
+
+async def test_the_folder_box_suggests_the_folders_that_complete_the_path(
+    client, tmp_path, monkeypatch
+):
+    for name in ("alpha", "alps", "beta", ".hidden", ".hide2"):
+        (tmp_path / "pick" / name).mkdir(parents=True)
+    (tmp_path / "pick" / "almanac.txt").write_text("a file, not a folder")
+
+    async def suggest(typed):
+        resp = await client.get("/api/folders", params={"prefix": typed})
+        return (await resp.json())["folders"]
+
+    base = f"{tmp_path}/pick"
+    assert await suggest(f"{base}/al") == [f"{base}/alpha/", f"{base}/alps/"]
+    assert await suggest(f"{base}/") == [f"{base}/alpha/", f"{base}/alps/", f"{base}/beta/"]
+    assert await suggest(f"{base}/.h") == [f"{base}/.hidden/", f"{base}/.hide2/"]
+    assert await suggest(f"{base}/none/x") == []
+    assert await suggest("relative/pa") == []
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert await suggest("~/pick/b") == ["~/pick/beta/"]
