@@ -6,6 +6,21 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from .harness import (
+    Answer,
+    Busy,
+    Delta,
+    Echo,
+    Event,
+    Notice,
+    Progress,
+    Rewound,
+    Started,
+    Tasks,
+    Tool,
+    TurnEnded,
+)
+
 SCHEDULE_TOOL = "CronCreate"
 STREAM_EVENT = b'{"type":"stream_event"'
 """How a partial-answer line starts. It changes only the draft, which a new runner rebuilds."""
@@ -103,3 +118,65 @@ def blocked_line(denial: dict[str, Any]) -> str:
     args = denial.get("tool_input") or {}
     shown = {"command": args["command"]} if args.get("command") else args
     return "Blocked: " + tool_line({"name": denial.get("tool_name"), "input": shown})
+
+
+def parse(line: bytes) -> list[Event]:
+    """The events in one line of Claude's output. A subagent's steps carry
+    parent_tool_use_id; they are not the chat's own turn, so they give no event."""
+    try:
+        event = json.loads(line)
+    except ValueError:
+        return []
+    if not isinstance(event, dict):
+        return []
+    kind, subtype = event.get("type"), event.get("subtype")
+    if kind in ("assistant", "stream_event") and event.get("parent_tool_use_id"):
+        return []
+    if kind == "system" and subtype == "init":
+        return [Started()]
+    if kind == "system" and subtype == "background_tasks_changed":
+        tasks = event.get("tasks") or []
+        return [Tasks({str(t.get("task_id")): task_view(t) for t in tasks})]
+    if kind == "system" and subtype == "task_progress":
+        return [Progress(str(event.get("task_id")), str(event.get("description") or ""))]
+    if kind == "stream_event":
+        delta = event.get("event", {}).get("delta", {})
+        text = str(delta.get("text", "")) if delta.get("type") == "text_delta" else ""
+        return [Busy(), Delta(text)] if text else [Busy()]
+    if kind == "assistant":
+        return [Busy(), *_blocks(event.get("message", {}))]
+    if kind == "user" and event.get("isReplay"):
+        external = bool(event.get("origin") or event.get("isSynthetic"))
+        text = message_text(event) if external else ""
+        return [Busy(), Echo(str(event.get("uuid") or ""), text, external)]
+    if kind == "control_response":
+        response = event.get("response") or {}
+        answer = response.get("response") or {}
+        return [
+            Rewound(
+                str(response.get("request_id") or ""),
+                bool(answer.get("rewound")),
+                str(answer.get("prefillText") or ""),
+                json.dumps(answer),
+            )
+        ]
+    if kind == "result":
+        error = str(event.get("result") or event.get("subtype")) if event.get("is_error") else ""
+        denials = event.get("permission_denials") or []
+        return [TurnEnded(error, [blocked_line(d) for d in denials])]
+    return []
+
+
+def _blocks(message: dict[str, Any]) -> list[Event]:
+    synthetic = message.get("model") == SYNTHETIC_MODEL
+    events: list[Event] = []
+    for block in message.get("content", []):
+        if block.get("type") == "text" and block.get("text", "").strip():
+            text = block["text"]
+            if synthetic:
+                events.append(Notice(text, LOGIN_HINT if text.startswith(NOT_LOGGED_IN) else ""))
+            else:
+                events.append(Answer(text))
+        elif block.get("type") == "tool_use":
+            events.append(Tool(tool_line(block), block.get("name") == SCHEDULE_TOOL))
+    return events

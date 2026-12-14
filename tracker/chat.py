@@ -28,20 +28,20 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .claude import (
-    LOGIN_HINT,
-    NOT_LOGGED_IN,
-    SCHEDULE_TOOL,
-    STREAM_EVENT,
-    SYNTHETIC_MODEL,
-    blocked_line,
-    claude_args,
-    interrupt_line,
-    message_text,
-    rewind_line,
-    task_view,
-    tool_line,
-    user_line,
+from .claude import STREAM_EVENT, claude_args, interrupt_line, parse, rewind_line, user_line
+from .harness import (
+    Answer,
+    Busy,
+    Delta,
+    Echo,
+    Event,
+    Notice,
+    Progress,
+    Rewound,
+    Started,
+    Tasks,
+    Tool,
+    TurnEnded,
 )
 from .store import Store
 
@@ -564,78 +564,64 @@ class ChatRunner:
                 self._fail(chat_id, f"Claude exit {code}. {detail}".strip())
 
     def _handle(self, chat_id: str, live: _Live, line: bytes) -> None:
-        """Applies one event to the chat. A subagent's steps carry parent_tool_use_id; they are
-        not the chat's own turn, so they neither mark it running nor add lines to it."""
-        try:
-            event = json.loads(line)
-        except ValueError:
-            return
-        kind = event.get("type")
-        if kind in ("assistant", "stream_event") and event.get("parent_tool_use_id"):
-            return
-        if kind == "system" and event.get("subtype") == "init" and not live.started:
-            live.started = True
-            self._store.set_chat_state(chat_id, "running", session_started=True)
-        elif kind == "system" and event.get("subtype") == "background_tasks_changed":
-            live.tasks = {
-                str(t.get("task_id")): {
-                    **task_view(t),
-                    "doing": live.tasks.get(str(t.get("task_id")), {}).get("doing", ""),
+        for event in parse(line):
+            self._apply(chat_id, live, event)
+
+    def _apply(self, chat_id: str, live: _Live, event: Event) -> None:
+        match event:
+            case Started() if not live.started:
+                live.started = True
+                self._store.set_chat_state(chat_id, "running", session_started=True)
+            case Busy():
+                self._claude_works(chat_id, live)
+            case Tasks(tasks):
+                live.tasks = {
+                    task_id: {**view, "doing": live.tasks.get(task_id, {}).get("doing", "")}
+                    for task_id, view in tasks.items()
                 }
-                for t in event.get("tasks") or []
-            }
-            self._notify_live(chat_id)
-        elif kind == "system" and event.get("subtype") == "task_progress":
-            task = live.tasks.get(str(event.get("task_id")))
-            doing = str(event.get("description") or "")
-            if task is not None and doing != task["name"] and doing != task["doing"]:
-                task["doing"] = doing
                 self._notify_live(chat_id)
-        elif kind == "stream_event":
-            self._claude_works(chat_id, live)
-            delta = event.get("event", {}).get("delta", {})
-            if delta.get("type") == "text_delta":
-                self._set_draft(chat_id, live, live.draft + str(delta.get("text", "")))
-        elif kind == "assistant":
-            self._claude_works(chat_id, live)
-            message = event.get("message", {})
-            synthetic = message.get("model") == SYNTHETIC_MODEL
-            for block in message.get("content", []):
-                if block.get("type") == "text" and block.get("text", "").strip():
-                    if synthetic:
-                        live.turn_error = block["text"]
-                        log.warning("chat %s: Claude Code says: %s", chat_id, block["text"][:500])
-                    role = "error" if synthetic else "assistant"
-                    live.turn_output = True
-                    self._store.add_chat_message(chat_id, role, block["text"])
-                    if synthetic and block["text"].startswith(NOT_LOGGED_IN):
-                        self._store.add_chat_message(chat_id, "error", LOGIN_HINT)
-                    self._set_draft(chat_id, live, "")
-                elif block.get("type") == "tool_use":
-                    live.scheduled = live.scheduled or block.get("name") == SCHEDULE_TOOL
-                    live.turn_output = True
-                    self._store.add_chat_message(chat_id, "tool", tool_line(block))
-                    self._deliver_held(chat_id, live)
-        elif kind == "user" and event.get("isReplay"):
-            self._claude_works(chat_id, live)
-            uuid = str(event.get("uuid") or "")
-            live.last_user = None
-            if event.get("origin") or event.get("isSynthetic"):
-                if text := message_text(event):
-                    self._store.add_chat_message(chat_id, "user", text)
-            elif live.unread:
-                text = live.unread.popleft()
-                stored = (
-                    live.sent_id
-                    if text is None
-                    else self._store.add_chat_message(chat_id, "user", text)
-                )
-                if stored is not None and uuid:
-                    live.last_user = (stored, uuid)
-        elif kind == "control_response":
-            self._rewound(chat_id, live, event.get("response") or {})
-        elif kind == "result":
-            self._finish_turn(chat_id, live, event)
+            case Progress(task_id, doing):
+                task = live.tasks.get(task_id)
+                if task is not None and doing != task["name"] and doing != task["doing"]:
+                    task["doing"] = doing
+                    self._notify_live(chat_id)
+            case Delta(text):
+                self._set_draft(chat_id, live, live.draft + text)
+            case Answer(text):
+                live.turn_output = True
+                self._store.add_chat_message(chat_id, "assistant", text)
+                self._set_draft(chat_id, live, "")
+            case Notice(text, hint):
+                live.turn_error = text
+                log.warning("chat %s: the agent says: %s", chat_id, text[:500])
+                live.turn_output = True
+                self._store.add_chat_message(chat_id, "error", text)
+                if hint:
+                    self._store.add_chat_message(chat_id, "error", hint)
+                self._set_draft(chat_id, live, "")
+            case Tool(line, schedules):
+                live.scheduled = live.scheduled or schedules
+                live.turn_output = True
+                self._store.add_chat_message(chat_id, "tool", line)
+                self._deliver_held(chat_id, live)
+            case Echo(ref, text, external):
+                live.last_user = None
+                if external:
+                    if text:
+                        self._store.add_chat_message(chat_id, "user", text)
+                elif live.unread:
+                    unread = live.unread.popleft()
+                    stored = (
+                        live.sent_id
+                        if unread is None
+                        else self._store.add_chat_message(chat_id, "user", unread)
+                    )
+                    if stored is not None and ref:
+                        live.last_user = (stored, ref)
+            case Rewound():
+                self._rewound(chat_id, live, event)
+            case TurnEnded():
+                self._finish_turn(chat_id, live, event)
 
     def _claude_works(self, chat_id: str, live: _Live) -> None:
         """Marks a turn that Claude starts by itself, such as after a background task ends."""
@@ -648,7 +634,7 @@ class ChatRunner:
         live.turn_output, live.last_user = False, None
         live.arm("turn", self._timeout, lambda: self._give_up(live))
 
-    def _finish_turn(self, chat_id: str, live: _Live, result: dict[str, Any]) -> None:
+    def _finish_turn(self, chat_id: str, live: _Live, result: TurnEnded) -> None:
         live.disarm("turn")
         live.disarm("stop")
         stopped = live.stopping
@@ -656,13 +642,13 @@ class ChatRunner:
         rewinding = stopped and not live.unread and self._rewind(live)
         if not rewinding:
             live.settle_undo(None)
-        if result.get("is_error") and not rewinding:
-            text = "Stopped." if stopped else str(result.get("result") or result.get("subtype"))
+        if result.error and not rewinding:
+            text = "Stopped." if stopped else result.error
             if text != live.turn_error:
                 log.warning("chat %s: turn failed: %s", chat_id, text[:500])
                 self._store.add_chat_message(chat_id, "error", text[:2000])
-        for denial in result.get("permission_denials") or []:
-            self._store.add_chat_message(chat_id, "error", blocked_line(denial))
+        for line in result.blocked:
+            self._store.add_chat_message(chat_id, "error", line)
         if stopped:
             for text in live.unread:
                 if text is not None:
@@ -690,17 +676,16 @@ class ChatRunner:
         self._write(live, rewind_line(live.rewind_id, live.last_user[1]))
         return True
 
-    def _rewound(self, chat_id: str, live: _Live, response: dict[str, Any]) -> None:
-        if not live.rewind_id or response.get("request_id") != live.rewind_id:
+    def _rewound(self, chat_id: str, live: _Live, answer: Rewound) -> None:
+        if not live.rewind_id or answer.request_id != live.rewind_id:
             return
-        answer = response.get("response") or {}
         target, live.last_user = live.last_user, None
-        if answer.get("rewound") and target:
+        if answer.ok and target:
             log.info("chat %s: took back the last message", chat_id)
             self._store.delete_chat_message(chat_id, target[0])
-            live.settle_undo(str(answer.get("prefillText") or ""))
+            live.settle_undo(answer.prefill)
             return
-        log.warning("chat %s: Claude did not take back the message: %s", chat_id, answer)
+        log.warning("chat %s: the agent did not take back the message: %s", chat_id, answer.detail)
         self._store.add_chat_message(chat_id, "error", "Stopped.")
         live.settle_undo(None)
 

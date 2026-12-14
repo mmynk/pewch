@@ -6,6 +6,7 @@ import pytest
 from support import FAKE_CLAUDE
 
 from tracker import chat as chat_mod
+from tracker import claude
 from tracker.chat import ChatError, ChatRunner
 from tracker.claude import claude_args, interrupt_line, tool_line, user_line
 
@@ -282,7 +283,7 @@ async def test_a_blocked_tool_call_shows_its_command(runner, store):
 
 def test_a_blocked_call_without_a_command_uses_its_input():
     denial = {"tool_name": "Write", "tool_input": {"file_path": "/x/a.txt", "content": "y"}}
-    assert chat_mod.blocked_line(denial) == "Blocked: Write /x/a.txt"
+    assert claude.blocked_line(denial) == "Blocked: Write /x/a.txt"
 
 
 async def test_a_claude_code_notice_shows_once_as_an_error(runner, store):
@@ -292,7 +293,7 @@ async def test_a_claude_code_notice_shows_once_as_an_error(runner, store):
     assert roles(store, "c1") == [
         ("user", "NOLOGIN"),
         ("error", "Not logged in · Please run /login"),
-        ("error", chat_mod.LOGIN_HINT),
+        ("error", claude.LOGIN_HINT),
     ]
 
 
