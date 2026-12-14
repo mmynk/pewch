@@ -1,4 +1,9 @@
 import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
 
 from tracker.reload import snapshot, syntax_error
 
@@ -21,3 +26,31 @@ def test_syntax_error_names_the_file_and_line(tmp_path):
     (tmp_path / "bad.py").write_text("x = 1\ndef (:\n")
     assert syntax_error(tmp_path) == "bad.py:2: invalid syntax"
     assert not (tmp_path / "__pycache__").exists()
+
+
+CHILD = "#!/bin/sh\ntrap '' TERM\nwhile :; do sleep 0.05; done\n"
+"""A server that ignores SIGTERM, so the supervisor must wait out the grace and kill it."""
+
+
+def test_repeated_stop_signals_end_the_server_once(tmp_path):
+    child = tmp_path / "child.sh"
+    child.write_text(CHILD)
+    child.chmod(0o755)
+    code = (
+        "import sys; from tracker import reload; reload.STOP_GRACE_S = 1.0; "
+        f"sys.executable = {str(child)!r}; reload.supervise([], [], poll_s=0.1)"
+    )
+    supervisor = subprocess.Popen([sys.executable, "-c", code], cwd=Path(__file__).parents[1])
+    children = Path(f"/proc/{supervisor.pid}/task/{supervisor.pid}/children")
+    for _ in range(100):
+        if children.read_text().split():
+            break
+        time.sleep(0.05)
+    server = int(children.read_text().split()[0])
+    first = time.monotonic()
+    while supervisor.poll() is None and time.monotonic() - first < 6:
+        supervisor.send_signal(signal.SIGTERM)
+        time.sleep(0.2)
+    took = time.monotonic() - first
+    assert (supervisor.wait(5), took < 2.0) == (0, True)
+    assert not Path(f"/proc/{server}").exists()

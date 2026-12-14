@@ -14,6 +14,7 @@ log = logging.getLogger(__name__)
 
 PACKAGE = Path(__file__).parent
 WATCHED = frozenset({".py", ".js", ".css", ".html"})
+STOP_GRACE_S = 10.0
 
 
 def snapshot(root: Path = PACKAGE) -> dict[str, int]:
@@ -43,27 +44,32 @@ def supervise(child_args: Sequence[str], extra: Sequence[Path] = (), poll_s: flo
     roots = [PACKAGE, *extra]
     child = subprocess.Popen(argv)
     seen = _snapshot_all(roots)
+    stopping = False
 
     def stop(*_: object) -> None:
-        _end(child)
-        sys.exit(0)
+        """Only marks the stop. A signal that comes during the stop must not start it again."""
+        nonlocal stopping
+        stopping = True
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     log.info("reload: watching %s", ", ".join(map(str, roots)))
-    while True:
-        time.sleep(poll_s)
-        now = _snapshot_all(roots)
-        if now == seen:
-            continue
-        seen = now
-        error = next((e for root in roots if (e := syntax_error(root))), None)
-        if error:
-            log.error("reload: not restarting, %s", error)
-            continue
-        log.info("reload: source changed, restarting the server")
+    try:
+        while not stopping:
+            time.sleep(poll_s)
+            now = _snapshot_all(roots)
+            if stopping or now == seen:
+                continue
+            seen = now
+            error = next((e for root in roots if (e := syntax_error(root))), None)
+            if error:
+                log.error("reload: not restarting, %s", error)
+                continue
+            log.info("reload: source changed, restarting the server")
+            _end(child)
+            child = subprocess.Popen(argv)
+    finally:
         _end(child)
-        child = subprocess.Popen(argv)
 
 
 def _snapshot_all(roots: Sequence[Path]) -> dict[str, int]:
@@ -74,7 +80,7 @@ def _end(child: subprocess.Popen[bytes]) -> None:
     if child.poll() is None:
         child.terminate()
         try:
-            child.wait(10)
+            child.wait(STOP_GRACE_S)
         except subprocess.TimeoutExpired:
             child.kill()
             child.wait()
