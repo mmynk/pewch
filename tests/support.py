@@ -6,6 +6,7 @@ from pathlib import Path
 
 from tracker.chat import ChatRunner
 from tracker.claude import Claude
+from tracker.codex import Codex
 from tracker.plugins import Plugin
 from tracker.reviews import Reviews, ReviewState
 from tracker.sessions import Sessions
@@ -56,7 +57,7 @@ def make_app(store, tmp_path, docs_root=None, hosts=None):
     sessions = Sessions(tmp_path / "projects", FAKE_CLAUDE, cache_s=0)
     chat = ChatRunner(
         store,
-        {"claude": Claude(FAKE_CLAUDE)},
+        {"claude": Claude(FAKE_CLAUDE), "codex": Codex(FAKE_CODEX)},
         tmp_path,
         tmp_path / "run",
         live_elsewhere=sessions.is_live,

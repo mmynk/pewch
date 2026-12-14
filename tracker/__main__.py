@@ -21,6 +21,7 @@ from aiohttp import web
 
 from .chat import ChatRunner
 from .claude import Claude
+from .codex import Codex
 from .hosts import Hosts, listening
 from .markup import set_text_links
 from .mcp import Tools
@@ -106,6 +107,11 @@ def parse_args(argv: list[str], home: Path) -> argparse.Namespace:
         help="command that starts Claude Code, split like a shell line",
     )
     parser.add_argument(
+        "--codex-command",
+        default="codex",
+        help="command that starts Codex, split like a shell line; chats add app-server",
+    )
+    parser.add_argument(
         "--log-file",
         type=a_path,
         help="file for warnings and errors; default tracker.log next to the database",
@@ -169,9 +175,8 @@ def main() -> None:
     claude = shlex.split(args.claude_command)
     sessions = Sessions(args.claude_projects, claude)
     run_dir = args.db.parent / "run"
-    chat = ChatRunner(
-        store, {"claude": Claude(claude)}, args.chat_cwd, run_dir, live_elsewhere=sessions.is_live
-    )
+    harnesses = {"claude": Claude(claude), "codex": Codex(shlex.split(args.codex_command))}
+    chat = ChatRunner(store, harnesses, args.chat_cwd, run_dir, live_elsewhere=sessions.is_live)
     uploads = Uploads(args.db.parent / "uploads")
     os.umask(0o077)
     hosts = Hosts(args.hosts, args.name)

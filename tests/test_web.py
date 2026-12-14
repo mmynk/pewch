@@ -476,6 +476,25 @@ async def test_a_bad_folder_is_refused(client, cwd, error):
     assert (resp.status, error in await resp.text()) == (400, True)
 
 
+async def test_a_new_chat_runs_the_agent_that_the_page_picked(client):
+    listed = await (await client.get("/api/chats")).json()
+    assert listed["agents"] == [
+        {"name": "claude", "label": "Claude"},
+        {"name": "codex", "label": "Codex"},
+    ]
+    chat_id = (await (await client.post("/api/chats", json={"harness": "codex"})).json())["id"]
+    await client.post(f"/api/chats/{chat_id}/messages", json={"text": "hello"})
+    for _ in range(200):
+        chat = (await (await client.get(f"/api/chats/{chat_id}")).json())["chat"]
+        if not chat["running"] and chat["state"] == "idle":
+            break
+        await asyncio.sleep(0.05)
+    messages = (await (await client.get(f"/api/chats/{chat_id}")).json())["messages"]
+    assert (chat["agent"], [m["text"] for m in messages]) == ("Codex", ["hello", "turn 1: hello"])
+    resp = await client.post("/api/chats", json={"harness": "other"})
+    assert (resp.status, await resp.text()) == (400, "other: no such agent on this host")
+
+
 async def test_delete_ends_claude_and_removes_the_chat_and_its_files(client, store, tmp_path):
     chat_id = (await (await client.post("/api/chats", json={})).json())["id"]
     data = base64.b64encode(b"x").decode()

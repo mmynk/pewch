@@ -27,7 +27,10 @@
 <div id="banner" class="banner" hidden></div>
 <div class="chat">
   <aside>
-    <button id="new" class="primary" type="button">New chat</button>
+    <div class="new-row">
+      <button id="new" class="primary" type="button">New chat</button>
+      <select id="agent" class="agent" aria-label="Agent for new chats" hidden></select>
+    </div>
     <button id="notify" class="link small" type="button" hidden></button>
     <h2>Chats here</h2>
     <ol id="chats"></ol>

@@ -229,6 +229,18 @@ class ChatRunner:
     def cwd(self) -> Path:
         return self._cwd
 
+    def agents(self) -> list[dict[str, str]]:
+        """The agents that a new chat can use: each harness whose program is on this host."""
+        return [
+            {"name": name, "label": harness.label}
+            for name, harness in self._harnesses.items()
+            if shutil.which(harness.command[0])
+        ]
+
+    def label(self, name: str) -> str:
+        harness = self._harnesses.get(name)
+        return harness.label if harness else name
+
     def owns(self, chat_id: str) -> bool:
         """True while this runner has a process for the chat's session."""
         return chat_id in self._live

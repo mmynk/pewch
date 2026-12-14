@@ -42,6 +42,14 @@ there; for Bedrock that is `"CLAUDE_CODE_USE_BEDROCK": "1"`, `AWS_PROFILE` and `
 Without a login every chat answers "Not logged in". `--claude-command` starts Claude another
 way, for example through a wrapper script.
 
+A chat can also run Codex, when `codex` is on the host: pick it next to "New chat". The tracker
+runs `codex app-server` and passes no provider settings, so Codex uses its own login and
+`~/.codex/config.toml`. Log in once with `codex login`, or set `model_provider` there for a
+cloud provider such as Bedrock. When the default model does not exist on your provider, set
+`model` there, or start the tracker with `--codex-command "codex -c model=NAME"`. Codex writes
+in the chat folder only and asks for no approvals: an action that needs one is refused. A Codex
+chat shows no background-task panel.
+
 Warnings and errors, such as a failed chat turn, also go to `tracker.log` next to the
 database (`--log-file` sets another path). The file leaves out the request log.
 
@@ -75,6 +83,7 @@ which every local account can reach; use it only on a desktop that no one else u
 | `--interval` | `300` | Seconds between syncs. "Refresh now" starts one at once. |
 | `--chat-cwd` | `~` | Folder where chat sessions run. |
 | `--claude-command` | `claude` | Command that starts Claude Code. |
+| `--codex-command` | `codex` | Command that starts Codex. Chats add `app-server`. |
 | `--hosts` | `~/.tracker/hosts` | Folder where other hosts forward their tracker socket. |
 | `--name` | the short host name | The name of this host on the page. |
 | `--reload` | off | Restart the server when a file in `tracker/` changes. Open pages reload by themselves. A file with a syntax error does not restart it, so the running server stays up. |

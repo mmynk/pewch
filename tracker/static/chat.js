@@ -8,6 +8,8 @@ let background = []; // the current chat's background tasks and agents
 let folder = { cwd: "", fixed: false }; // the folder the header shows, and whether it can change
 let recentFolders = { latest: "", fallback: "" };
 const LAST_FOLDER = "chat.folder";
+const LAST_AGENT = "chat.agent";
+let agents = [];
 
 function showError(text) {
   const banner = document.getElementById("banner");
@@ -141,9 +143,11 @@ const loadList = oneAtATime(async () => {
   const body = await api("/api/chats");
   trackTurns(body.chats);
   recentFolders = { latest: body.workspaces[0] || body.cwd, fallback: body.cwd };
+  agents = body.agents;
+  drawAgents();
   if (!current) showFolder(nextFolder(), false);
-  const key = JSON.stringify([current, body.workspaces,
-    body.chats.map((c) => [c.id, c.title, c.running, c.tasks.length, ago(c.updated_at)])]);
+  const key = JSON.stringify([current, body.workspaces, agents,
+    body.chats.map((c) => [c.id, c.title, c.agent, c.running, c.tasks.length, ago(c.updated_at)])]);
   if (key === listKey) return;
   listKey = key;
   document.getElementById("workspaces").replaceChildren(...body.workspaces.map((w) => h("option", { value: w })));
@@ -155,6 +159,7 @@ const loadList = oneAtATime(async () => {
       }, icon("trash")),
       h("div", { class: "title" }, c.title),
       h("div", { class: "when" },
+        agents.length > 1 ? `${c.agent} · ` : null,
         c.running ? h("span", { class: "busy" }, "working · ") : null,
         c.tasks.length ? h("span", { class: "busy" }, `${c.tasks.length} in background · `) : null,
         ago(c.updated_at)))));
@@ -433,7 +438,7 @@ function drawStatus(chat) {
 function render({ opened, rebuild, added }) {
   const log = document.getElementById("log");
   const { chat } = view;
-  showFolder(chat.cwd, chat.session_started || Boolean(chat.fork_from));
+  showFolder(chat.cwd, chat.session_started || Boolean(chat.fork_from), chat.agent);
   localStorage.setItem(LAST_FOLDER, chat.cwd);
   const atBottom = nearBottom(log);
   const top = log.scrollTop;
@@ -481,20 +486,45 @@ function nextFolder() {
   return localStorage.getItem(LAST_FOLDER) || recentFolders.latest || recentFolders.fallback;
 }
 
+// New chats use the picked agent. The picker shows only when this host has more than one.
+function drawAgents() {
+  const select = document.getElementById("agent");
+  select.hidden = agents.length < 2;
+  const names = agents.map((a) => a.name);
+  if (select.dataset.names !== names.join()) {
+    select.dataset.names = names.join();
+    select.replaceChildren(...agents.map((a) => h("option", { value: a.name }, a.label)));
+  }
+  const saved = localStorage.getItem(LAST_AGENT);
+  if (names.includes(saved) && select.value !== saved) select.value = saved;
+}
+
+document.getElementById("agent").addEventListener("change", (e) => {
+  localStorage.setItem(LAST_AGENT, e.target.value);
+  if (!current) showFolder(nextFolder(), false);
+});
+
+function newChatBody(cwd) {
+  const select = document.getElementById("agent");
+  return { ...(cwd ? { cwd } : {}), ...(select.value ? { harness: select.value } : {}) };
+}
+
 // A refused folder is forgotten, so the next try uses the latest or the default folder.
 async function newChat(cwd = nextFolder()) {
   try {
-    return (await api("/api/chats", cwd ? { cwd } : {})).id;
+    return (await api("/api/chats", newChatBody(cwd))).id;
   } catch (err) {
     localStorage.removeItem(LAST_FOLDER);
     throw err;
   }
 }
 
-function showFolder(cwd, fixed) {
+function showFolder(cwd, fixed, agent = "") {
   folder = { cwd, fixed };
   const button = document.getElementById("cwd");
-  setText(button, current ? `Claude reads in ${cwd}` : `New chats read in ${cwd}`);
+  setText(button, current ? `${agent} reads in ${cwd}` : `New chats read in ${cwd}`);
+  const picked = agents.find((a) => a.name === document.getElementById("agent").value);
+  document.getElementById("text").placeholder = `Message ${current ? agent : picked?.label || "Claude"}`;
   button.classList.toggle("fixed", fixed);
   button.title = fixed ? "A started session stays in the folder where it began" : "Change the folder";
 }
@@ -522,7 +552,7 @@ document.getElementById("cwd-form").addEventListener("submit", async (e) => {
   const cwd = document.getElementById("cwd-input").value.trim();
   try {
     if (current) await api(`/api/chats/${current}/cwd`, { cwd });
-    else current = (await api("/api/chats", { cwd })).id;
+    else current = (await api("/api/chats", newChatBody(cwd))).id;
     localStorage.setItem(LAST_FOLDER, cwd);
     editFolder(false);
     showError("");

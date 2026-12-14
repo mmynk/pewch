@@ -334,6 +334,7 @@ def _chat_view(request: web.Request, chat: dict[str, Any]) -> dict[str, Any]:
     return {
         **chat,
         "cwd": chat["cwd"] or str(runner.cwd),
+        "agent": runner.label(chat["harness"]),
         "running": runner.running(chat["id"]),
         "queued": [{**q, "parts": user_parts(q["text"])} for q in runner.queued(chat["id"])],
         "tasks": runner.tasks(chat["id"]),
@@ -344,7 +345,10 @@ async def list_chats(request: web.Request) -> web.Response:
     chats = [_chat_view(request, c) for c in request.app[STORE].chats()]
     default = str(request.app[CHAT].cwd)
     workspaces = list(dict.fromkeys([*(c["cwd"] for c in chats), default]))[:MAX_WORKSPACES]
-    return web.json_response({"cwd": default, "chats": chats, "workspaces": workspaces})
+    agents = request.app[CHAT].agents()
+    return web.json_response(
+        {"cwd": default, "chats": chats, "workspaces": workspaces, "agents": agents}
+    )
 
 
 async def _json_object(request: web.Request) -> dict[str, Any]:
@@ -372,8 +376,11 @@ def _workspace(value: Any) -> str:
 async def create_chat(request: web.Request) -> web.Response:
     body = await _json_object(request)
     cwd = _workspace(body["cwd"]) if body.get("cwd") is not None else None
+    harness = body.get("harness", "claude")
+    if harness not in {agent["name"] for agent in request.app[CHAT].agents()}:
+        raise web.HTTPBadRequest(text=f"{harness}: no such agent on this host")
     chat_id = str(uuid.uuid4())
-    request.app[STORE].create_chat(chat_id, cwd=cwd)
+    request.app[STORE].create_chat(chat_id, cwd=cwd, harness=harness)
     return web.json_response({"id": chat_id}, status=201)
 
 

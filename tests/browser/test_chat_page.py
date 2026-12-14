@@ -47,6 +47,18 @@ async def test_a_long_chat_loads_older_pages_and_keeps_the_place(page, store):
     assert abs(moved - place) <= 1
 
 
+async def test_a_new_chat_runs_the_picked_agent(page):
+    await page.goto("/chat")
+    await page.select_option("#agent", "codex")
+    await expect(page.locator("#text")).to_have_attribute("placeholder", "Message Codex")
+    await send(page, "hello")
+    await expect(page.locator(".msg.assistant")).to_have_text("turn 1: hello")
+    await expect(page.locator("#cwd")).to_contain_text("Codex reads in ")
+    await expect(page.locator("#chats .when")).to_contain_text("Codex · ")
+    await page.reload()
+    await expect(page.locator("#agent")).to_have_value("codex")
+
+
 async def test_a_new_chat_works_in_the_folder_of_the_last_open_chat(page, store, tmp_path):
     folder = tmp_path / "work"
     folder.mkdir()
