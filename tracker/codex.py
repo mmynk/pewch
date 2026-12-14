@@ -11,10 +11,14 @@ import json
 import re
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 from .harness import Answer, Busy, Delta, Echo, Event, Notice, Rewound, Started, Tool, TurnEnded
 
+BRIDGE = Path(__file__).with_name("codex_bridge.py")
+"""Run as a script: it needs only the standard library, so it works without an installed
+package."""
 DELTA = b'{"method":"item/agentMessage/delta"'
 """How a partial-answer line starts. It changes only the draft, which a new runner rebuilds."""
 LOGIN_HINT = (
@@ -138,7 +142,7 @@ class Codex:
         if fork_from:
             raise OSError("a Codex chat cannot branch from a session")
         session = ["--resume", session_id] if resume else []
-        bridge = [sys.executable, "-m", "tracker.codex_bridge", *session]
+        bridge = [sys.executable, "-I", str(BRIDGE), *session]
         return [*bridge, "--", *self.command, "app-server"]
 
     def user(self, text: str) -> bytes:

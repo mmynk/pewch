@@ -2,7 +2,7 @@
 and the running turn id on each request; this bridge keeps them, so the chat runner writes plain
 commands and a later runner can attach to the same process.
 
-    python -m tracker.codex_bridge [--resume THREAD_ID] -- CODEX_COMMAND...
+    python codex_bridge.py [--resume THREAD_ID] -- CODEX_COMMAND...
 
 Stdin takes one JSON object per line:
 
@@ -172,7 +172,7 @@ class Bridge:
 
 def parse_args(argv: list[str]) -> tuple[str, list[str]]:
     if "--" not in argv:
-        raise SystemExit("usage: python -m tracker.codex_bridge [--resume ID] -- CODEX...")
+        raise SystemExit("usage: python codex_bridge.py [--resume ID] -- CODEX...")
     split = argv.index("--")
     own, codex = argv[:split], argv[split + 1 :]
     resume = own[own.index("--resume") + 1] if "--resume" in own else ""
