@@ -14,6 +14,7 @@ from tracker.uploads import Uploads
 from tracker.web import create_app
 
 FAKE_CLAUDE = [sys.executable, "-I", str(Path(__file__).with_name("fake_claude.py"))]
+FAKE_CODEX = [sys.executable, "-I", str(Path(__file__).with_name("fake_codex.py"))]
 
 
 FINAL = ("merged", "discarded")
