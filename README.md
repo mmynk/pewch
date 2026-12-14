@@ -35,11 +35,12 @@ Mono for code. They stay out of git. Download them once, or the page uses system
 uv run python -m tracker.fonts
 ```
 
-Chats start `claude` directly, so Claude reads its login from `~/.claude/settings.json`,
-not from shell functions or aliases. For Bedrock, its `env` block needs
-`"CLAUDE_CODE_USE_BEDROCK": "1"`, `AWS_PROFILE` and `AWS_REGION`. Without them every chat
-answers "Not logged in". `--claude-command` starts Claude another way, for example through
-a wrapper script.
+Chats start `claude` directly. Log in once with `claude` in a terminal on the host, and
+chats use that login. Claude reads its settings from `~/.claude/settings.json`, not from shell
+functions or aliases. To use a cloud provider instead, put its variables in the `env` block
+there; for Bedrock that is `"CLAUDE_CODE_USE_BEDROCK": "1"`, `AWS_PROFILE` and `AWS_REGION`.
+Without a login every chat answers "Not logged in". `--claude-command` starts Claude another
+way, for example through a wrapper script.
 
 Warnings and errors, such as a failed chat turn, also go to `tracker.log` next to the
 database (`--log-file` sets another path). The file leaves out the request log.

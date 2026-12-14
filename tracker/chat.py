@@ -1,13 +1,11 @@
-"""Chats with Claude Code. Each chat is one Claude session, run by one long-lived process.
+"""Chats with a coding agent. Each chat is one agent session, run by one long-lived process.
+The harness gives the agent's command line and the lines it reads, and turns the lines it
+writes into events. Only one process may drive a session, so the runner never starts a second
+one for a chat.
 
-The process reads user messages as stream-json lines on stdin and writes events on stdout.
-A process gets the same tools and settings as a terminal session, in auto mode with no
-permission prompts: an action that needs an approval is refused, because nobody sees a prompt.
-Only one process may drive a session, so the runner never starts a second one for a chat.
-
-Claude runs in its own session, detached from the tracker. It reads a named pipe that it holds
-open for reading and writing, so its input never ends when a writer closes, and it writes its
-events to a file that the runner reads. No pipe ties Claude to the tracker, so Claude keeps
+The agent runs in its own session, detached from the tracker. It reads a named pipe that it
+holds open for reading and writing, so its input never ends when a writer closes, and it writes
+its events to a file that the runner reads. No pipe ties the agent to the tracker, so it keeps
 running when the tracker stops, and a new runner attaches to it again.
 """
 
@@ -23,18 +21,18 @@ import shutil
 import signal
 import subprocess
 from collections import deque
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .claude import STREAM_EVENT, claude_args, interrupt_line, parse, rewind_line, user_line
 from .harness import (
     Answer,
     Busy,
     Delta,
     Echo,
     Event,
+    Harness,
     Notice,
     Progress,
     Rewound,
@@ -205,7 +203,7 @@ class ChatRunner:
     def __init__(
         self,
         store: Store,
-        command: Sequence[str],
+        harness: Harness,
         cwd: Path,
         run_dir: Path,
         timeout: float = 1800.0,
@@ -213,7 +211,8 @@ class ChatRunner:
         live_elsewhere: LiveCheck | None = None,
     ):
         self._store = store
-        self._command = list(command)
+        self._harness = harness
+        self._agent = harness.label
         self._cwd = cwd
         self._run_dir = run_dir
         self._timeout = timeout
@@ -288,7 +287,7 @@ class ChatRunner:
         async with self._starting:
             live = self._live.get(chat_id)
             if live and live.busy and live.stopping:
-                raise ChatError("Claude is stopping; send the message when it has stopped")
+                raise ChatError(f"{self._agent} is stopping; send the message when it has stopped")
             if live and live.reader and live.closing:
                 await live.reader
                 live = None
@@ -304,7 +303,7 @@ class ChatRunner:
             self._begin_turn(live)
         live.sent_id = self._store.add_chat_message(chat_id, "user", text)
         self._store.set_chat_state(chat_id, "running")
-        self._write(live, user_line(text))
+        self._write(live, self._harness.user(text))
 
     async def end(self, chat_id: str) -> None:
         """Ends the chat's process, with its turn and background work, and waits for it."""
@@ -333,7 +332,7 @@ class ChatRunner:
         if undo:
             live.undo = asyncio.get_running_loop().create_future()
         future = live.undo
-        self._write(live, interrupt_line(f"stop-{self._requests}"))
+        self._write(live, self._harness.interrupt(f"stop-{self._requests}"))
         if future is None:
             return None
         try:
@@ -422,16 +421,17 @@ class ChatRunner:
         cwd = Path(chat["cwd"]) if chat.get("cwd") else self._cwd
         if not cwd.is_dir():
             raise ChatError(f"the session folder {cwd} does not exist")
-        if shutil.which(self._command[0]) is None:
-            raise ChatError(f"cannot start Claude: {self._command[0]} not found")
+        command = self._harness.command
+        if shutil.which(command[0]) is None:
+            raise ChatError(f"cannot start {self._agent}: {command[0]} not found")
         folder = self._new_folder(chat_id)
         try:
             proc, pipe = await self._spawn(
-                folder, cwd, claude_args(chat_id, resume, chat.get("fork_from"))
+                folder, cwd, self._harness.argv(chat_id, resume, chat.get("fork_from"))
             )
         except OSError as err:
             shutil.rmtree(folder, ignore_errors=True)
-            raise ChatError(f"cannot start Claude: {err}") from None
+            raise ChatError(f"cannot start {self._agent}: {err}") from None
         live = _Live(proc=proc, started=resume, folder=folder, pipe=pipe)
         self._live[chat_id] = live
         live.reader = asyncio.ensure_future(self._read(chat_id, live))
@@ -457,7 +457,7 @@ class ChatRunner:
         try:
             with open(folder / "out.jsonl", "ab") as out, open(folder / "err.log", "ab") as err:
                 child = subprocess.Popen(
-                    ["sh", "-c", LAUNCH, "sh", str(folder), *self._command, *args],
+                    ["sh", "-c", LAUNCH, "sh", str(folder), *self._harness.command, *args],
                     cwd=cwd,
                     stdin=claude_in,
                     stdout=out,
@@ -500,7 +500,7 @@ class ChatRunner:
             live.proc.signal_group(signal.SIGTERM)
 
     def _give_up(self, live: _Live) -> None:
-        live.end_reason = f"Claude did not finish in {self._timeout / 60:.0f} minutes."
+        live.end_reason = f"{self._agent} did not finish in {self._timeout / 60:.0f} minutes."
         self._kill(live)
 
     def _kill(self, live: _Live) -> None:
@@ -527,12 +527,14 @@ class ChatRunner:
                     live.offset += len(line) + 1
                     if line.strip() and not too_long:
                         self._handle(chat_id, live, line)
-                        changed = changed or not line.startswith(STREAM_EVENT)
+                        changed = changed or not self._harness.draft_only(line)
                 if changed:
                     live.save()
                 if len(rest) > LINE_LIMIT and not too_long:
                     log.warning(
-                        "chat %s: a line from Claude is longer than %d bytes", chat_id, LINE_LIMIT
+                        "chat %s: a line from the agent is longer than %d bytes",
+                        chat_id,
+                        LINE_LIMIT,
                     )
                     too_long, rest = True, b""
                     self._kill(live)
@@ -558,13 +560,13 @@ class ChatRunner:
             if live.end_reason:
                 self._fail(chat_id, live.end_reason)
             elif live.stopping or code in (None, 137, 143):
-                self._fail(chat_id, "Claude stopped.")
+                self._fail(chat_id, f"{self._agent} stopped.")
             else:
                 detail = err_text.strip().splitlines()[-1] if err_text.strip() else ""
-                self._fail(chat_id, f"Claude exit {code}. {detail}".strip())
+                self._fail(chat_id, f"{self._agent} exit {code}. {detail}".strip())
 
     def _handle(self, chat_id: str, live: _Live, line: bytes) -> None:
-        for event in parse(line):
+        for event in self._harness.parse(line):
             self._apply(chat_id, live, event)
 
     def _apply(self, chat_id: str, live: _Live, event: Event) -> None:
@@ -672,8 +674,12 @@ class ChatRunner:
             live.settle_undo(None)
             return False
         self._requests += 1
+        request = self._harness.rewind(f"rewind-{self._requests}", live.last_user[1])
+        if request is None:
+            live.settle_undo(None)
+            return False
         live.rewind_id = f"rewind-{self._requests}"
-        self._write(live, rewind_line(live.rewind_id, live.last_user[1]))
+        self._write(live, request)
         return True
 
     def _rewound(self, chat_id: str, live: _Live, answer: Rewound) -> None:
@@ -712,7 +718,7 @@ class ChatRunner:
             return
         for _, text in live.held:
             live.unread.append(text)
-            self._write(live, user_line(text))
+            self._write(live, self._harness.user(text))
         live.held.clear()
         self._notify_live(chat_id)
 

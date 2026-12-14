@@ -1,9 +1,14 @@
 """Claude Code's stream-json protocol: its command line, the lines it reads on stdin and the
-shapes of the events it writes."""
+shapes of the events it writes.
+
+A process gets the same tools and settings as a terminal session, in auto mode with no
+permission prompts: an action that needs an approval is refused, because nobody sees a prompt.
+"""
 
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from typing import Any
 
 from .harness import (
@@ -26,8 +31,10 @@ STREAM_EVENT = b'{"type":"stream_event"'
 """How a partial-answer line starts. It changes only the draft, which a new runner rebuilds."""
 NOT_LOGGED_IN = "Not logged in"
 LOGIN_HINT = (
-    "Claude reads its login from ~/.claude/settings.json, not from your shell. For Bedrock, "
-    'put "CLAUDE_CODE_USE_BEDROCK": "1" and AWS_PROFILE in its "env" block. See Run in the README.'
+    "Run claude once in a terminal on this host and log in. Claude reads its settings from "
+    "~/.claude/settings.json, not from your shell: to use a cloud provider such as Bedrock, put "
+    'its variables, for example "CLAUDE_CODE_USE_BEDROCK": "1" and AWS_PROFILE, in the "env" '
+    "block there. See Run in the README."
 )
 SYNTHETIC_MODEL = "<synthetic>"
 """Claude Code writes its own notices, such as a login failure, as messages from this model."""
@@ -180,3 +187,28 @@ def _blocks(message: dict[str, Any]) -> list[Event]:
         elif block.get("type") == "tool_use":
             events.append(Tool(tool_line(block), block.get("name") == SCHEDULE_TOOL))
     return events
+
+
+class Claude:
+    label = "Claude"
+
+    def __init__(self, command: Sequence[str] = ("claude",)):
+        self.command = list(command)
+
+    def argv(self, session_id: str, resume: bool, fork_from: str | None) -> list[str]:
+        return claude_args(session_id, resume, fork_from)
+
+    def user(self, text: str) -> bytes:
+        return user_line(text)
+
+    def interrupt(self, request_id: str) -> bytes:
+        return interrupt_line(request_id)
+
+    def rewind(self, request_id: str, ref: str) -> bytes | None:
+        return rewind_line(request_id, ref)
+
+    def parse(self, line: bytes) -> list[Event]:
+        return parse(line)
+
+    def draft_only(self, line: bytes) -> bool:
+        return line.startswith(STREAM_EVENT)

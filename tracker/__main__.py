@@ -20,6 +20,7 @@ from pathlib import Path
 from aiohttp import web
 
 from .chat import ChatRunner
+from .claude import Claude
 from .hosts import Hosts, listening
 from .markup import set_text_links
 from .mcp import Tools
@@ -168,7 +169,9 @@ def main() -> None:
     claude = shlex.split(args.claude_command)
     sessions = Sessions(args.claude_projects, claude)
     run_dir = args.db.parent / "run"
-    chat = ChatRunner(store, claude, args.chat_cwd, run_dir, live_elsewhere=sessions.is_live)
+    chat = ChatRunner(
+        store, Claude(claude), args.chat_cwd, run_dir, live_elsewhere=sessions.is_live
+    )
     uploads = Uploads(args.db.parent / "uploads")
     os.umask(0o077)
     hosts = Hosts(args.hosts, args.name)

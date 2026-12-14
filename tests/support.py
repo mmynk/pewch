@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 from tracker.chat import ChatRunner
+from tracker.claude import Claude
 from tracker.plugins import Plugin
 from tracker.reviews import Reviews, ReviewState
 from tracker.sessions import Sessions
@@ -53,7 +54,7 @@ def make_app(store, tmp_path, docs_root=None, hosts=None):
     syncer = Syncer(store, plugins, Reviews([FakeSource(fetch)]), ctx=None, interval=3600)
     sessions = Sessions(tmp_path / "projects", FAKE_CLAUDE, cache_s=0)
     chat = ChatRunner(
-        store, FAKE_CLAUDE, tmp_path, tmp_path / "run", live_elsewhere=sessions.is_live
+        store, Claude(FAKE_CLAUDE), tmp_path, tmp_path / "run", live_elsewhere=sessions.is_live
     )
     uploads = Uploads(tmp_path / "uploads")
     return create_app(store, plugins, syncer, chat, sessions, uploads, hosts), chat

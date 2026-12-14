@@ -4,6 +4,7 @@ harness module turns one line of its agent's output into these."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Protocol
 
 
 @dataclass(frozen=True)
@@ -89,3 +90,29 @@ class TurnEnded:
 Event = (
     Started | Busy | Tasks | Progress | Delta | Answer | Notice | Tool | Echo | Rewound | TurnEnded
 )
+
+
+class Harness(Protocol):
+    """One coding agent's protocol. The runner starts `command` plus `argv(...)` behind a named
+    pipe and an event file, writes the lines that these methods give, and reads events through
+    parse."""
+
+    label: str
+    """The agent's name in messages, for example "Claude"."""
+    command: list[str]
+
+    def argv(self, session_id: str, resume: bool, fork_from: str | None) -> list[str]: ...
+
+    def user(self, text: str) -> bytes: ...
+
+    def interrupt(self, request_id: str) -> bytes: ...
+
+    def rewind(self, request_id: str, ref: str) -> bytes | None:
+        """The request to forget the user message that ref names, and all after it. None when
+        the agent cannot do that, so a stop never takes a message back."""
+
+    def parse(self, line: bytes) -> list[Event]: ...
+
+    def draft_only(self, line: bytes) -> bool:
+        """True for a line that changes only the answer so far, which a new runner rebuilds,
+        so the runner need not save its place after it."""
