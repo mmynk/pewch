@@ -1,6 +1,6 @@
 import pytest
 
-from tracker.uploads import UploadError, Uploads, safe_name, with_files
+from pewch.uploads import UploadError, Uploads, safe_name, with_files
 
 
 @pytest.mark.parametrize(

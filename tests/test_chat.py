@@ -5,11 +5,11 @@ import signal
 import pytest
 from support import FAKE_CLAUDE
 
-from tracker import chat as chat_mod
-from tracker import claude
-from tracker.chat import ChatError, ChatRunner
-from tracker.claude import Claude, claude_args, interrupt_line, tool_line, user_line
-from tracker.harness import Started
+from pewch import chat as chat_mod
+from pewch import claude
+from pewch.chat import ChatError, ChatRunner
+from pewch.claude import Claude, claude_args, interrupt_line, tool_line, user_line
+from pewch.harness import Started
 
 
 @pytest.fixture
@@ -80,7 +80,7 @@ async def test_one_process_answers_every_message_in_a_chat(runner, store):
     assert (chat["title"], chat["state"], chat["session_started"]) == ("hello", "idle", True)
 
 
-async def test_claude_reads_a_named_pipe_and_writes_a_file_not_the_tracker(runner, store, tmp_path):
+async def test_claude_reads_a_named_pipe_and_writes_a_file_not_pewch(runner, store, tmp_path):
     store.create_chat("c1")
     await runner.send("c1", "hello")
     await finish(runner, "c1")
@@ -663,7 +663,7 @@ async def test_an_agent_that_names_its_session_is_resumed_by_that_name(store, tm
     assert harness.sessions == [("c1", False), ("agent-7", True)]
 
 
-async def test_a_chat_for_an_agent_this_tracker_lacks_is_refused(runner, store):
+async def test_a_chat_for_an_agent_this_server_lacks_is_refused(runner, store):
     store.create_chat("c1", harness="codex")
     with pytest.raises(ChatError, match="cannot run codex chats"):
         await runner.send("c1", "hi")

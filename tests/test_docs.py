@@ -3,7 +3,7 @@ from pathlib import PurePosixPath
 
 import pytest
 
-from tracker.docs import DocIndex, is_public, render_markdown
+from pewch.docs import DocIndex, is_public, render_markdown
 
 
 @pytest.fixture

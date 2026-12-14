@@ -1,5 +1,5 @@
-"""The trackers on other hosts. Each host forwards its own tracker socket over ssh into a private
-folder here, as `<name>.sock`, so this tracker needs no list of hosts and opens no port. A request
+"""The pewch servers on other hosts. Each host forwards its own pewch socket over ssh into a private
+folder here, as `<name>.sock`, so this server needs no list of hosts and opens no port. A request
 to `/h/<name>/api/...` goes on to that host's `/api/...`."""
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ def listening(path: Path) -> bool:
 
 class Hosts:
     def __init__(self, folder: Path | None, name: str):
-        """With no folder, this tracker knows no other host."""
+        """With no folder, this server knows no other host."""
         self.folder = folder
         self.name = name
         self._known: list[str] = []
@@ -116,4 +116,4 @@ class Hosts:
         except aiohttp.ClientConnectorError as err:
             raise web.HTTPBadGateway(text=f"host {name} does not answer") from err
         except aiohttp.ClientError as err:
-            raise web.HTTPBadGateway(text=f"the tracker on {name} does not answer") from err
+            raise web.HTTPBadGateway(text=f"pewch on {name} does not answer") from err

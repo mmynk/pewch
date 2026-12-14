@@ -4,15 +4,15 @@ import re
 import sys
 from pathlib import Path
 
-from tracker.chat import ChatRunner
-from tracker.claude import Claude
-from tracker.codex import Codex
-from tracker.plugins import Plugin
-from tracker.reviews import Reviews, ReviewState
-from tracker.sessions import Sessions
-from tracker.sync import Syncer
-from tracker.uploads import Uploads
-from tracker.web import create_app
+from pewch.chat import ChatRunner
+from pewch.claude import Claude
+from pewch.codex import Codex
+from pewch.plugins import Plugin
+from pewch.reviews import Reviews, ReviewState
+from pewch.sessions import Sessions
+from pewch.sync import Syncer
+from pewch.uploads import Uploads
+from pewch.web import create_app
 
 FAKE_CLAUDE = [sys.executable, "-I", str(Path(__file__).with_name("fake_claude.py"))]
 FAKE_CODEX = [sys.executable, "-I", str(Path(__file__).with_name("fake_codex.py"))]

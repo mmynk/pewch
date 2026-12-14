@@ -26,7 +26,7 @@ class McpServer:
     command: tuple[str, ...]
     """Starts the server. When the server can limit its own tools, the command does it."""
     tools: tuple[str, ...]
-    """The only tools the tracker calls. Keep each one read-only."""
+    """The only tools pewch calls. Keep each one read-only."""
 
 
 class McpClient:
@@ -100,7 +100,7 @@ class McpClient:
                     {
                         "protocolVersion": PROTOCOL_VERSION,
                         "capabilities": {},
-                        "clientInfo": {"name": "tracker", "version": "0.1"},
+                        "clientInfo": {"name": "pewch", "version": "0.1"},
                     },
                 )
                 if "result" not in reply:

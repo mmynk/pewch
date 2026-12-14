@@ -1,7 +1,7 @@
-"""Start the tracker: `tracker`.
+"""Start the pewch server: `pewch`.
 
-The tracker keeps its database, log, files, socket, plugins and config.toml in one folder,
-TRACKER_HOME or ~/.tracker, that only this user can open. So no other account on the host can
+Pewch keeps its database, log, files, socket, plugins and config.toml in one folder,
+PEWCH_HOME or ~/.pewch, that only this user can open. So no other account on the host can
 reach it. TCP on 127.0.0.1 is opt-in with --port: any local account can reach that.
 """
 
@@ -51,8 +51,8 @@ def log_to_file(path: Path) -> None:
     logging.info("log file: %s", path)
 
 
-def tracker_home() -> Path:
-    return Path(os.environ.get("TRACKER_HOME") or Path.home() / ".tracker").expanduser()
+def pewch_home() -> Path:
+    return Path(os.environ.get("PEWCH_HOME") or Path.home() / ".pewch").expanduser()
 
 
 def a_path(value: str) -> Path:
@@ -68,7 +68,7 @@ def prepare_socket(path: Path) -> None:
     if not listening(path):
         path.unlink()
         return
-    raise SystemExit(f"another tracker listens on {path}")
+    raise SystemExit(f"another pewch server listens on {path}")
 
 
 def listen_args(sock: Path, port: int | None) -> dict[str, object]:
@@ -81,11 +81,11 @@ def listen_args(sock: Path, port: int | None) -> dict[str, object]:
 def parse_args(argv: list[str], home: Path) -> argparse.Namespace:
     """Each option takes its default from config.toml in the home, then from the command
     line. A key there is an option name without the dashes."""
-    parser = argparse.ArgumentParser(prog="tracker", description=__doc__)
+    parser = argparse.ArgumentParser(prog="pewch", description=__doc__)
     parser.add_argument(
         "--socket",
         type=a_path,
-        default=home / "tracker.sock",
+        default=home / "pewch.sock",
         help="Unix socket to listen on; its folder is made private to this user",
     )
     parser.add_argument(
@@ -93,7 +93,7 @@ def parse_args(argv: list[str], home: Path) -> argparse.Namespace:
         type=int,
         help="also listen on this TCP port on 127.0.0.1; every local account can reach it",
     )
-    parser.add_argument("--db", type=a_path, default=home / "tracker.db")
+    parser.add_argument("--db", type=a_path, default=home / "pewch.db")
     parser.add_argument("--interval", type=float, default=300.0, help="seconds between syncs")
     parser.add_argument(
         "--chat-cwd",
@@ -114,7 +114,7 @@ def parse_args(argv: list[str], home: Path) -> argparse.Namespace:
     parser.add_argument(
         "--log-file",
         type=a_path,
-        help="file for warnings and errors; default tracker.log next to the database",
+        help="file for warnings and errors; default pewch.log next to the database",
     )
     parser.add_argument(
         "--claude-projects",
@@ -126,7 +126,7 @@ def parse_args(argv: list[str], home: Path) -> argparse.Namespace:
         "--hosts",
         type=a_path,
         default=home / "hosts",
-        help="folder where other hosts forward their tracker socket, as NAME.sock",
+        help="folder where other hosts forward their pewch socket, as NAME.sock",
     )
     parser.add_argument(
         "--name",
@@ -136,7 +136,7 @@ def parse_args(argv: list[str], home: Path) -> argparse.Namespace:
     parser.add_argument(
         "--reload",
         action="store_true",
-        help="restart the server when the tracker source changes; open pages reload too",
+        help="restart the server when pewch source changes; open pages reload too",
     )
     config = home / "config.toml"
     if config.is_file():
@@ -150,7 +150,7 @@ def parse_args(argv: list[str], home: Path) -> argparse.Namespace:
 
 
 def main() -> None:
-    home = tracker_home()
+    home = pewch_home()
     home.mkdir(parents=True, exist_ok=True)
     os.chmod(home, 0o700)
     args = parse_args(sys.argv[1:], home)
@@ -161,7 +161,7 @@ def main() -> None:
             [a for a in sys.argv[1:] if a != "--reload"], [p.resolve() for p in plugin_packages]
         )
         return
-    log_to_file(args.log_file or args.db.parent / "tracker.log")
+    log_to_file(args.log_file or args.db.parent / "pewch.log")
 
     store = Store(args.db)
     registry = load(plugin_packages)

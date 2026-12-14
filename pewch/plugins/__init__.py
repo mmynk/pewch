@@ -4,7 +4,7 @@ A project is one module in a plugin package. The module sets `PLUGIN` to a `Plug
 A module can instead set `EXTENSION` to an `Extension`, which adds behaviour that belongs to a
 company or a tool rather than to one project, such as links for its ids. The core finds every
 module in each package at start-up, so a new project needs no change to the core. Each package
-in the `plugins` folder of the tracker home is loaded, so a private package can live there or be
+in the `plugins` folder of the pewch home is loaded, so a private package can live there or be
 linked there. A module whose name starts with `_` holds helpers, and the scan skips it.
 """
 

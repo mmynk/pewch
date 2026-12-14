@@ -1,10 +1,10 @@
 import pytest
 from support import FakeSource, review
 
-from tracker.model import parse_task
-from tracker.reviews import Reviews
-from tracker.store import StoredReview
-from tracker.view import drift, task_rows
+from pewch.model import parse_task
+from pewch.reviews import Reviews
+from pewch.store import StoredReview
+from pewch.view import drift, task_rows
 
 
 def reviews(*states):

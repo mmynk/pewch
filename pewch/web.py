@@ -201,9 +201,9 @@ async def get_format(request: web.Request) -> web.Response:
 
 def _reviews_note(reviews: Reviews) -> str:
     if not reviews.sources:
-        return "list of code review ids. No review source is loaded, so the tracker reads none."
+        return "list of code review ids. No review source is loaded, so pewch reads none."
     sources = ", ".join(f"{s.name} ({s.example})" for s in reviews.sources)
-    return f"list of code review ids. The tracker reads their state from {sources}."
+    return f"list of code review ids. Pewch reads their state from {sources}."
 
 
 def _id_kinds_note() -> str:

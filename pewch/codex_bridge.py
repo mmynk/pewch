@@ -12,9 +12,9 @@ Stdin takes one JSON object per line:
 
 Stdout gives each notification from Codex as it came, and these lines of the bridge's own:
 
-    {"method": "tracker/started", "params": {"threadId": "..."}}
-    {"method": "tracker/rewound", "params": {"id": "...", "ok": true, "text": "...", "detail": ""}}
-    {"method": "tracker/error", "params": {"message": "...", "busy": false}}
+    {"method": "pewch/started", "params": {"threadId": "..."}}
+    {"method": "pewch/rewound", "params": {"id": "...", "ok": true, "text": "...", "detail": ""}}
+    {"method": "pewch/error", "params": {"message": "...", "busy": false}}
 
 The bridge ends with Codex's exit code. It cannot start the thread: exit 1, reason on stderr.
 """
@@ -28,13 +28,13 @@ import os
 import sys
 from typing import Any
 
-CLIENT = {"name": "tracker", "version": "1"}
+CLIENT = {"name": "pewch", "version": "1"}
 THREAD_OPTIONS = {"approvalPolicy": "never", "sandbox": "workspace-write"}
 """No approval prompts, because nobody sees one: Codex writes in the chat folder only, and an
 action that needs more is refused."""
 REQUEST_TIMEOUT_S = 120.0
 LINE_LIMIT = 64 * 1024 * 1024
-REFUSED = {"code": -32601, "message": "the tracker answers no requests"}
+REFUSED = {"code": -32601, "message": "pewch answers no requests"}
 
 
 class CodexError(Exception):
@@ -127,7 +127,7 @@ class Bridge:
         self.thread = str((result.get("thread") or {}).get("id") or "")
         if not self.thread:
             raise CodexError("Codex gave no thread id")
-        self.emit("tracker/started", {"threadId": self.thread})
+        self.emit("pewch/started", {"threadId": self.thread})
 
     async def command(self, op: dict[str, Any]) -> None:
         kind = op.get("op")
@@ -143,7 +143,7 @@ class Bridge:
                 if not self.turn and started not in self.ended:
                     self.turn = started
             except (CodexError, TimeoutError) as err:
-                self.emit("tracker/error", {"message": str(err) or "no answer", "busy": busy})
+                self.emit("pewch/error", {"message": str(err) or "no answer", "busy": busy})
         elif kind == "interrupt" and self.turn:
             with contextlib.suppress(CodexError, TimeoutError):
                 await self.call("turn/interrupt", {"threadId": self.thread, "turnId": self.turn})
@@ -155,7 +155,7 @@ class Bridge:
                 answer.update(ok=True, text=self.first_text.get(turn, ""))
             except (CodexError, TimeoutError) as err:
                 answer["detail"] = str(err) or "no answer"
-            self.emit("tracker/rewound", answer)
+            self.emit("pewch/rewound", answer)
 
     async def read_commands(self) -> None:
         loop = asyncio.get_running_loop()

@@ -1,7 +1,7 @@
 [project]
-name = "tracker"
+name = "pewch"
 version = "0.1.0"
-description = "Local task tracker. One table of open work, one plugin per project."
+description = "A chat UI for your coding agents, which runs from anywhere."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -12,7 +12,7 @@ dependencies = [
 ]
 
 [project.scripts]
-tracker = "tracker.__main__:main"
+pewch = "pewch.__main__:main"
 
 [dependency-groups]
 dev = [
@@ -27,7 +27,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["tracker"]
+packages = ["pewch"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

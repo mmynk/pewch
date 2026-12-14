@@ -1,9 +1,9 @@
 from support import FakeSource, review
 
-from tracker.model import parse_task
-from tracker.plugins import Plugin
-from tracker.reviews import ReviewError, Reviews
-from tracker.sync import Syncer
+from pewch.model import parse_task
+from pewch.plugins import Plugin
+from pewch.reviews import ReviewError, Reviews
+from pewch.sync import Syncer
 
 
 class Rows(Plugin):

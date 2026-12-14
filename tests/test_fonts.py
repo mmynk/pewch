@@ -2,7 +2,7 @@ import hashlib
 
 import pytest
 
-from tracker import fonts
+from pewch import fonts
 
 
 def test_writes_each_font_and_skips_a_file_in_place(tmp_path, monkeypatch):

@@ -25,7 +25,7 @@ _SPACE = re.compile(r"\s+")
 
 
 def is_public(rel: PurePosixPath) -> bool:
-    """A file the tracker may serve: a known doc type, outside scratch and hidden folders.
+    """A file pewch may serve: a known doc type, outside scratch and hidden folders.
 
     The docs folder keeps private data in `scratch/` folders and in data files, so those
     stay unreachable even by a direct URL.

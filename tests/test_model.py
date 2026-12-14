@@ -2,7 +2,7 @@ import re
 
 import pytest
 
-from tracker.model import InvalidTask, Task, parse_task, set_review_ids
+from pewch.model import InvalidTask, Task, parse_task, set_review_ids
 
 
 def test_full_row_parses_to_the_expected_task(ticket_links):

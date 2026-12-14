@@ -6,14 +6,14 @@ from aiohttp import web
 from support import make_app
 from yarl import URL
 
-from tracker import hosts
-from tracker.hosts import Hosts
-from tracker.store import Store
+from pewch import hosts
+from pewch.hosts import Hosts
+from pewch.store import Store
 
 
 @pytest.fixture
 async def far(tmp_path):
-    """The store of a second tracker, whose socket shows in the hosts folder as "far"."""
+    """The store of a second pewch server, whose socket shows in the hosts folder as "far"."""
     (tmp_path / "far").mkdir()
     store = Store(":memory:")
     app, chat = make_app(store, tmp_path / "far")
@@ -34,7 +34,7 @@ async def hub(aiohttp_client, store, tmp_path, far):
     await chat.close(keep=False)
 
 
-async def test_a_request_to_a_host_reaches_its_tracker(hub, store, far):
+async def test_a_request_to_a_host_reaches_its_server(hub, store, far):
     assert await (await hub.get("/api/hosts")).json() == {"name": "hub", "hosts": ["far"]}
     created = await hub.post("/h/far/api/chats", json={})
     assert created.status == 201

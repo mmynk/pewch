@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tracker.__main__ import HOST, listen_args, parse_args, prepare_socket
+from pewch.__main__ import HOST, listen_args, parse_args, prepare_socket
 
 
 def test_the_default_listens_only_on_the_socket(tmp_path):
@@ -19,7 +19,7 @@ def test_the_default_listens_only_on_the_socket(tmp_path):
 
 
 def test_the_socket_folder_is_private(tmp_path):
-    folder = tmp_path / "run" / "tracker"
+    folder = tmp_path / "run" / "pewch"
     folder.mkdir(parents=True, mode=0o755)
     prepare_socket(folder / "t.sock")
     assert stat.S_IMODE(os.stat(folder).st_mode) == 0o700
@@ -38,7 +38,7 @@ def test_a_running_server_is_not_replaced(tmp_path):
     with socket.socket(socket.AF_UNIX) as live:
         live.bind(str(path))
         live.listen()
-        with pytest.raises(SystemExit, match="another tracker listens"):
+        with pytest.raises(SystemExit, match="another pewch server listens"):
             prepare_socket(path)
     assert path.exists()
 
@@ -46,8 +46,8 @@ def test_a_running_server_is_not_replaced(tmp_path):
 def test_every_file_lives_in_the_home(tmp_path):
     args = parse_args([], tmp_path)
     assert (args.db, args.socket, args.hosts) == (
-        tmp_path / "tracker.db",
-        tmp_path / "tracker.sock",
+        tmp_path / "pewch.db",
+        tmp_path / "pewch.sock",
         tmp_path / "hosts",
     )
 

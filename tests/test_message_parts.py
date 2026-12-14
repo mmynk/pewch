@@ -1,5 +1,5 @@
-from tracker.markup import safe_html
-from tracker.message_parts import user_parts
+from pewch.markup import safe_html
+from pewch.message_parts import user_parts
 
 PEER = """Another Claude session sent a message:
 <teammate-message teammate_id="helper-c" color="cyan">

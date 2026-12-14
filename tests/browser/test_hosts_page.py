@@ -1,4 +1,4 @@
-"""The chat page on a hub that reaches a second tracker, "far", through its hosts folder."""
+"""The chat page on a hub that reaches a second pewch server, "far", through its hosts folder."""
 
 import asyncio
 
@@ -8,8 +8,8 @@ from aiohttp.test_utils import TestServer
 from playwright.async_api import expect
 from support import make_app
 
-from tracker.hosts import Hosts
-from tracker.store import Store
+from pewch.hosts import Hosts
+from pewch.store import Store
 
 
 @pytest.fixture
@@ -58,7 +58,7 @@ async def test_a_host_that_does_not_answer_says_so(page, store, tmp_path):
     await page.goto("/chat")
     await expect(page.locator("#chats li .title")).to_have_text(["near chat"])
     await expect(page.locator("#far .far-error")).to_have_text(
-        "Cannot reach far: the tracker on far does not answer"
+        "Cannot reach far: pewch on far does not answer"
     )
     mute.close()
 

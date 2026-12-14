@@ -3,7 +3,7 @@ import sys
 
 import pytest
 
-from tracker.plugins import discover, load, packages
+from pewch.plugins import discover, load, packages
 
 
 def test_the_core_has_no_plugin_of_its_own():
@@ -16,7 +16,7 @@ def test_a_new_project_is_one_file(tmp_path, monkeypatch):
     package.mkdir()
     (package / "__init__.py").write_text("")
     (package / "ops.py").write_text(
-        "from tracker.plugins import Plugin\nPLUGIN = Plugin(name='ops', label='Ops')\n"
+        "from pewch.plugins import Plugin\nPLUGIN = Plugin(name='ops', label='Ops')\n"
     )
     monkeypatch.syspath_prepend(str(tmp_path))
     try:
@@ -45,7 +45,7 @@ def test_each_package_in_the_plugins_folder_loads_through_its_link(tmp_path):
     package.mkdir(parents=True)
     (package / "__init__.py").write_text("")
     (package / "ops.py").write_text(
-        "from tracker.plugins import Plugin\nPLUGIN = Plugin(name='ops', label='Ops')\n"
+        "from pewch.plugins import Plugin\nPLUGIN = Plugin(name='ops', label='Ops')\n"
     )
     folder = tmp_path / "plugins"
     folder.mkdir()

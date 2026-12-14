@@ -5,7 +5,7 @@ const STATUS_LABEL = {
   blocked: "Blocked", deploying: "Deploying", done: "Done",
 };
 const PRIORITY_RANK = { high: 0, normal: 1, low: 2 };
-const SAVED = "tracker.filters";
+const SAVED = "pewch.filters";
 
 let data = null;
 const filters = Object.assign(

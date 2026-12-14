@@ -2,7 +2,7 @@ import re
 
 import pytest
 
-from tracker.markup import TextLink, safe_html, set_text_links
+from pewch.markup import TextLink, safe_html, set_text_links
 
 
 def test_formatting_is_rendered():

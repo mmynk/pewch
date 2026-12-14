@@ -3,10 +3,10 @@ The harness gives the agent's command line and the lines it reads, and turns the
 writes into events. Only one process may drive a session, so the runner never starts a second
 one for a chat.
 
-The agent runs in its own session, detached from the tracker. It reads a named pipe that it
+The agent runs in its own session, detached from pewch. It reads a named pipe that it
 holds open for reading and writing, so its input never ends when a writer closes, and it writes
-its events to a file that the runner reads. No pipe ties the agent to the tracker, so it keeps
-running when the tracker stops, and a new runner attaches to it again.
+its events to a file that the runner reads. No pipe ties the agent to pewch, so it keeps
+running when pewch stops, and a new runner attaches to it again.
 """
 
 from __future__ import annotations
@@ -394,7 +394,7 @@ class ChatRunner:
             harness = self._harnesses.get(chat["harness"])
             if harness is None:
                 log.warning(
-                    "run folder %s is for %s, which this tracker lacks", folder, chat["harness"]
+                    "run folder %s is for %s, which this server lacks", folder, chat["harness"]
                 )
                 continue
             pid = _read_int(folder / "pid")
@@ -423,7 +423,7 @@ class ChatRunner:
     def _harness(self, chat: dict[str, Any]) -> Harness:
         harness = self._harnesses.get(chat["harness"])
         if harness is None:
-            raise ChatError(f"this tracker cannot run {chat['harness']} chats")
+            raise ChatError(f"this server cannot run {chat['harness']} chats")
         return harness
 
     async def _start(self, chat: dict[str, Any]) -> _Live:

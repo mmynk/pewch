@@ -3,7 +3,7 @@
 Each file is pinned to a version and a SHA-256, so a changed file on the CDN is refused. A
 page without the files falls back to system fonts.
 
-    uv run python -m tracker.fonts
+    uv run python -m pewch.fonts
 """
 
 from __future__ import annotations

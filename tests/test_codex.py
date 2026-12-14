@@ -3,10 +3,10 @@ import asyncio
 import pytest
 from support import FAKE_CODEX
 
-from tracker import codex
-from tracker.chat import ChatRunner
-from tracker.codex import Codex, parse, tool_line
-from tracker.harness import Notice, TurnEnded
+from pewch import codex
+from pewch.chat import ChatRunner
+from pewch.codex import Codex, parse, tool_line
+from pewch.harness import Notice, TurnEnded
 
 
 @pytest.fixture

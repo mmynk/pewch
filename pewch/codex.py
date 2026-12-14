@@ -27,7 +27,7 @@ LOGIN_HINT = (
 )
 MODEL_HINT = (
     "Codex cannot find its model. Set model in ~/.codex/config.toml to a model that your "
-    'provider serves, or start the tracker with --codex-command "codex -c model=NAME".'
+    'provider serves, or start pewch with --codex-command "codex -c model=NAME".'
 )
 INTERRUPTED = "Interrupted"
 SHELL_WRAPPER = re.compile(r"^\S*sh -l?c '(.*)'$", re.DOTALL)
@@ -91,9 +91,9 @@ def parse(line: bytes) -> list[Event]:
         return []
     method, params = message.get("method"), message.get("params") or {}
     item = params.get("item") or {}
-    if method == "tracker/started":
+    if method == "pewch/started":
         return [Started(str(params.get("threadId") or ""))]
-    if method == "tracker/rewound":
+    if method == "pewch/rewound":
         return [
             Rewound(
                 str(params.get("id") or ""),
@@ -102,7 +102,7 @@ def parse(line: bytes) -> list[Event]:
                 str(params.get("detail") or ""),
             )
         ]
-    if method == "tracker/error":
+    if method == "pewch/error":
         text = str(params.get("message") or "Codex refused the message")
         return [Notice(text)] if params.get("busy") else [Notice(text), TurnEnded(text)]
     if method == "turn/started":

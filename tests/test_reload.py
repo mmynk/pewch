@@ -5,7 +5,7 @@ import sys
 import time
 from pathlib import Path
 
-from tracker.reload import snapshot, syntax_error
+from pewch.reload import snapshot, syntax_error
 
 
 def test_snapshot_sees_an_edit_and_skips_bytecode(tmp_path):
@@ -37,7 +37,7 @@ def test_repeated_stop_signals_end_the_server_once(tmp_path):
     child.write_text(CHILD)
     child.chmod(0o755)
     code = (
-        "import sys; from tracker import reload; reload.STOP_GRACE_S = 1.0; "
+        "import sys; from pewch import reload; reload.STOP_GRACE_S = 1.0; "
         f"sys.executable = {str(child)!r}; reload.supervise([], [], poll_s=0.1)"
     )
     supervisor = subprocess.Popen([sys.executable, "-c", code], cwd=Path(__file__).parents[1])

@@ -2,8 +2,8 @@ import re
 
 import pytest
 
-from tracker.model import IdLink, set_id_links
-from tracker.store import Store
+from pewch.model import IdLink, set_id_links
+from pewch.store import Store
 
 
 @pytest.fixture

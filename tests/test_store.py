@@ -2,8 +2,8 @@ import sqlite3
 
 from support import review
 
-from tracker.model import parse_task
-from tracker.store import Store
+from pewch.model import parse_task
+from pewch.store import Store
 
 
 def test_upsert_stores_a_row_and_bumps_the_version(store):

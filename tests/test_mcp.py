@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tracker.mcp import McpClient, McpError, McpServer, Tools
+from pewch.mcp import McpClient, McpError, McpServer, Tools
 
 FAKE = [sys.executable, "-I", str(Path(__file__).with_name("fake_mcp.py"))]
 

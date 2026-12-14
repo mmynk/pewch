@@ -40,7 +40,7 @@ def syntax_error(root: Path = PACKAGE) -> str | None:
 def supervise(child_args: Sequence[str], extra: Sequence[Path] = (), poll_s: float = 1.0) -> None:
     """Also watches each folder in `extra`. A syntax error keeps the running server, so a
     half-saved file never stops the service."""
-    argv = [sys.executable, "-m", "tracker", *child_args]
+    argv = [sys.executable, "-m", "pewch", *child_args]
     roots = [PACKAGE, *extra]
     child = subprocess.Popen(argv)
     seen = _snapshot_all(roots)
