@@ -170,7 +170,7 @@ def main() -> None:
     sessions = Sessions(args.claude_projects, claude)
     run_dir = args.db.parent / "run"
     chat = ChatRunner(
-        store, Claude(claude), args.chat_cwd, run_dir, live_elsewhere=sessions.is_live
+        store, {"claude": Claude(claude)}, args.chat_cwd, run_dir, live_elsewhere=sessions.is_live
     )
     uploads = Uploads(args.db.parent / "uploads")
     os.umask(0o077)

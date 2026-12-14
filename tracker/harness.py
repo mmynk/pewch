@@ -9,7 +9,10 @@ from typing import Protocol
 
 @dataclass(frozen=True)
 class Started:
-    """The agent keeps the session now, so a later process resumes it."""
+    """The agent keeps the session now, so a later process resumes it. Session_id is set when
+    the agent picks the id; an agent that takes the id from the runner leaves it empty."""
+
+    session_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -100,6 +103,9 @@ class Harness(Protocol):
     label: str
     """The agent's name in messages, for example "Claude"."""
     command: list[str]
+
+    name: str
+    """The key that a chat stores, for example "claude"."""
 
     def argv(self, session_id: str, resume: bool, fork_from: str | None) -> list[str]: ...
 

@@ -21,7 +21,7 @@ import shutil
 import signal
 import subprocess
 from collections import deque
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -138,6 +138,7 @@ def _read_int(path: Path) -> int | None:
 
 @dataclass
 class _Live:
+    harness: Harness
     proc: _Process
     started: bool
     folder: Path
@@ -203,7 +204,7 @@ class ChatRunner:
     def __init__(
         self,
         store: Store,
-        harness: Harness,
+        harnesses: Mapping[str, Harness],
         cwd: Path,
         run_dir: Path,
         timeout: float = 1800.0,
@@ -211,8 +212,7 @@ class ChatRunner:
         live_elsewhere: LiveCheck | None = None,
     ):
         self._store = store
-        self._harness = harness
-        self._agent = harness.label
+        self._harnesses = dict(harnesses)
         self._cwd = cwd
         self._run_dir = run_dir
         self._timeout = timeout
@@ -287,7 +287,7 @@ class ChatRunner:
         async with self._starting:
             live = self._live.get(chat_id)
             if live and live.busy and live.stopping:
-                raise ChatError(f"{self._agent} is stopping; send the message when it has stopped")
+                raise ChatError(f"{live.harness.label} is stopping; send it when it has stopped")
             if live and live.reader and live.closing:
                 await live.reader
                 live = None
@@ -303,7 +303,7 @@ class ChatRunner:
             self._begin_turn(live)
         live.sent_id = self._store.add_chat_message(chat_id, "user", text)
         self._store.set_chat_state(chat_id, "running")
-        self._write(live, self._harness.user(text))
+        self._write(live, live.harness.user(text))
 
     async def end(self, chat_id: str) -> None:
         """Ends the chat's process, with its turn and background work, and waits for it."""
@@ -332,7 +332,7 @@ class ChatRunner:
         if undo:
             live.undo = asyncio.get_running_loop().create_future()
         future = live.undo
-        self._write(live, self._harness.interrupt(f"stop-{self._requests}"))
+        self._write(live, live.harness.interrupt(f"stop-{self._requests}"))
         if future is None:
             return None
         try:
@@ -379,11 +379,18 @@ class ChatRunner:
             if chat is None or folder.name in self._live:
                 log.warning("run folder %s has no chat; leaving it", folder)
                 continue
+            harness = self._harnesses.get(chat["harness"])
+            if harness is None:
+                log.warning(
+                    "run folder %s is for %s, which this tracker lacks", folder, chat["harness"]
+                )
+                continue
             pid = _read_int(folder / "pid")
             proc = _Process(pid) if pid and _ours(pid, folder) else _Process.ended()
             pipe = await self._open_pipe(folder) if proc.alive else None
             saved = _read_state(folder)
             live = _Live(
+                harness=harness,
                 proc=proc,
                 started=True,
                 folder=folder,
@@ -401,11 +408,18 @@ class ChatRunner:
             found.append(folder.name)
         return found
 
+    def _harness(self, chat: dict[str, Any]) -> Harness:
+        harness = self._harnesses.get(chat["harness"])
+        if harness is None:
+            raise ChatError(f"this tracker cannot run {chat['harness']} chats")
+        return harness
+
     async def _start(self, chat: dict[str, Any]) -> _Live:
         chat_id, resume = chat["id"], chat["session_started"]
+        harness = self._harness(chat)
         if resume and self._live_elsewhere:
             try:
-                elsewhere = await self._live_elsewhere(chat_id)
+                elsewhere = await self._live_elsewhere(chat["session_id"])
             except Exception as err:
                 message = f"cannot check that no other process runs this session: {err}"
                 raise ChatError(message) from None
@@ -421,18 +435,16 @@ class ChatRunner:
         cwd = Path(chat["cwd"]) if chat.get("cwd") else self._cwd
         if not cwd.is_dir():
             raise ChatError(f"the session folder {cwd} does not exist")
-        command = self._harness.command
-        if shutil.which(command[0]) is None:
-            raise ChatError(f"cannot start {self._agent}: {command[0]} not found")
+        if shutil.which(harness.command[0]) is None:
+            raise ChatError(f"cannot start {harness.label}: {harness.command[0]} not found")
         folder = self._new_folder(chat_id)
         try:
-            proc, pipe = await self._spawn(
-                folder, cwd, self._harness.argv(chat_id, resume, chat.get("fork_from"))
-            )
+            args = harness.argv(chat["session_id"], resume, chat.get("fork_from"))
+            proc, pipe = await self._spawn(folder, cwd, [*harness.command, *args])
         except OSError as err:
             shutil.rmtree(folder, ignore_errors=True)
-            raise ChatError(f"cannot start {self._agent}: {err}") from None
-        live = _Live(proc=proc, started=resume, folder=folder, pipe=pipe)
+            raise ChatError(f"cannot start {harness.label}: {err}") from None
+        live = _Live(harness=harness, proc=proc, started=resume, folder=folder, pipe=pipe)
         self._live[chat_id] = live
         live.reader = asyncio.ensure_future(self._read(chat_id, live))
         return live
@@ -451,13 +463,13 @@ class ChatRunner:
         return folder
 
     async def _spawn(
-        self, folder: Path, cwd: Path, args: list[str]
+        self, folder: Path, cwd: Path, command: list[str]
     ) -> tuple[_Process, asyncio.WriteTransport]:
         claude_in = os.open(folder / "in", os.O_RDWR)
         try:
             with open(folder / "out.jsonl", "ab") as out, open(folder / "err.log", "ab") as err:
                 child = subprocess.Popen(
-                    ["sh", "-c", LAUNCH, "sh", str(folder), *self._harness.command, *args],
+                    ["sh", "-c", LAUNCH, "sh", str(folder), *command],
                     cwd=cwd,
                     stdin=claude_in,
                     stdout=out,
@@ -500,7 +512,9 @@ class ChatRunner:
             live.proc.signal_group(signal.SIGTERM)
 
     def _give_up(self, live: _Live) -> None:
-        live.end_reason = f"{self._agent} did not finish in {self._timeout / 60:.0f} minutes."
+        live.end_reason = (
+            f"{live.harness.label} did not finish in {self._timeout / 60:.0f} minutes."
+        )
         self._kill(live)
 
     def _kill(self, live: _Live) -> None:
@@ -527,7 +541,7 @@ class ChatRunner:
                     live.offset += len(line) + 1
                     if line.strip() and not too_long:
                         self._handle(chat_id, live, line)
-                        changed = changed or not self._harness.draft_only(line)
+                        changed = changed or not live.harness.draft_only(line)
                 if changed:
                     live.save()
                 if len(rest) > LINE_LIMIT and not too_long:
@@ -560,19 +574,21 @@ class ChatRunner:
             if live.end_reason:
                 self._fail(chat_id, live.end_reason)
             elif live.stopping or code in (None, 137, 143):
-                self._fail(chat_id, f"{self._agent} stopped.")
+                self._fail(chat_id, f"{live.harness.label} stopped.")
             else:
                 detail = err_text.strip().splitlines()[-1] if err_text.strip() else ""
-                self._fail(chat_id, f"{self._agent} exit {code}. {detail}".strip())
+                self._fail(chat_id, f"{live.harness.label} exit {code}. {detail}".strip())
 
     def _handle(self, chat_id: str, live: _Live, line: bytes) -> None:
-        for event in self._harness.parse(line):
+        for event in live.harness.parse(line):
             self._apply(chat_id, live, event)
 
     def _apply(self, chat_id: str, live: _Live, event: Event) -> None:
         match event:
-            case Started() if not live.started:
+            case Started(session_id) if not live.started:
                 live.started = True
+                if session_id:
+                    self._store.set_chat_session(chat_id, session_id)
                 self._store.set_chat_state(chat_id, "running", session_started=True)
             case Busy():
                 self._claude_works(chat_id, live)
@@ -674,7 +690,7 @@ class ChatRunner:
             live.settle_undo(None)
             return False
         self._requests += 1
-        request = self._harness.rewind(f"rewind-{self._requests}", live.last_user[1])
+        request = live.harness.rewind(f"rewind-{self._requests}", live.last_user[1])
         if request is None:
             live.settle_undo(None)
             return False
@@ -718,7 +734,7 @@ class ChatRunner:
             return
         for _, text in live.held:
             live.unread.append(text)
-            self._write(live, self._harness.user(text))
+            self._write(live, live.harness.user(text))
         live.held.clear()
         self._notify_live(chat_id)
 

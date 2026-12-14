@@ -190,6 +190,7 @@ def _blocks(message: dict[str, Any]) -> list[Event]:
 
 
 class Claude:
+    name = "claude"
     label = "Claude"
 
     def __init__(self, command: Sequence[str] = ("claude",)):

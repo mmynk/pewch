@@ -47,7 +47,9 @@ CREATE TABLE IF NOT EXISTS chats (
     updated_at TEXT NOT NULL,
     cwd TEXT,
     fork_from TEXT,
-    revision INTEGER NOT NULL DEFAULT 0
+    revision INTEGER NOT NULL DEFAULT 0,
+    harness TEXT NOT NULL DEFAULT 'claude',
+    session_id TEXT
 );
 CREATE TABLE IF NOT EXISTS chat_messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -59,7 +61,10 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 """
 
 CHAT_ROLES = ("user", "assistant", "tool", "error")
-CHAT_COLUMNS = "id, title, session_started, state, created_at, updated_at, cwd, fork_from, revision"
+CHAT_COLUMNS = (
+    "id, title, session_started, state, created_at, updated_at, cwd, fork_from, revision,"
+    " harness, session_id"
+)
 
 
 def now() -> str:
@@ -91,7 +96,13 @@ class Store:
         self._db.executescript(SCHEMA)
         self._add_columns(
             "chats",
-            {"cwd": "TEXT", "fork_from": "TEXT", "revision": "INTEGER NOT NULL DEFAULT 0"},
+            {
+                "cwd": "TEXT",
+                "fork_from": "TEXT",
+                "revision": "INTEGER NOT NULL DEFAULT 0",
+                "harness": "TEXT NOT NULL DEFAULT 'claude'",
+                "session_id": "TEXT",
+            },
         )
         self._listeners: list[Callable[[int], None]] = []
 
@@ -204,13 +215,14 @@ class Store:
         cwd: str | None = None,
         fork_from: str | None = None,
         session_started: bool = False,
+        harness: str = "claude",
     ) -> None:
         at = now()
         with self._transaction():
             self._db.execute(
                 "INSERT INTO chats (id, title, session_started, created_at, updated_at, cwd,"
-                " fork_from) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (chat_id, title, int(session_started), at, at, cwd, fork_from),
+                " fork_from, harness) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (chat_id, title, int(session_started), at, at, cwd, fork_from, harness),
             )
             self._bump()
         self._notify_if(True)
@@ -320,6 +332,11 @@ class Store:
         self._notify_if(bool(gone))
         return bool(gone)
 
+    def set_chat_session(self, chat_id: str, session_id: str) -> None:
+        """Keeps the id that the agent gave the chat's session."""
+        with self._transaction():
+            self._db.execute("UPDATE chats SET session_id = ? WHERE id = ?", (session_id, chat_id))
+
     def set_chat_state(self, chat_id: str, state: str, session_started: bool | None = None) -> None:
         with self._transaction():
             self._db.execute("UPDATE chats SET state = ? WHERE id = ?", (state, chat_id))
@@ -374,7 +391,19 @@ class _Transaction:
 
 
 def _chat(row: tuple[Any, ...]) -> dict[str, Any]:
-    chat_id, title, started, state, created_at, updated_at, cwd, fork_from, revision = row
+    (
+        chat_id,
+        title,
+        started,
+        state,
+        created_at,
+        updated_at,
+        cwd,
+        fork_from,
+        revision,
+        harness,
+        session_id,
+    ) = row
     return {
         "id": chat_id,
         "title": title or "New chat",
@@ -385,6 +414,9 @@ def _chat(row: tuple[Any, ...]) -> dict[str, Any]:
         "cwd": cwd,
         "fork_from": fork_from,
         "revision": revision,
+        "harness": harness,
+        # An agent that takes the runner's id for a new session stores none of its own.
+        "session_id": session_id or chat_id,
     }
 
 

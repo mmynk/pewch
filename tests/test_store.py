@@ -70,7 +70,13 @@ def test_an_older_database_gains_the_chat_columns(tmp_path):
     db.commit()
     db.close()
     s = Store(path)
-    assert (s.chat("c1")["cwd"], s.chat("c1")["fork_from"]) == (None, None)
+    old = s.chat("c1")
+    assert (old["cwd"], old["fork_from"], old["harness"], old["session_id"]) == (
+        None,
+        None,
+        "claude",
+        "c1",
+    )
     s.create_chat("c2", cwd="/w", fork_from="c1")
     assert (s.chat("c2")["cwd"], s.chat("c2")["fork_from"]) == ("/w", "c1")
     s.close()

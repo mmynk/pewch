@@ -9,11 +9,12 @@ from tracker import chat as chat_mod
 from tracker import claude
 from tracker.chat import ChatError, ChatRunner
 from tracker.claude import Claude, claude_args, interrupt_line, tool_line, user_line
+from tracker.harness import Started
 
 
 @pytest.fixture
 async def runner(store, tmp_path):
-    r = ChatRunner(store, Claude(FAKE_CLAUDE), tmp_path, tmp_path / "run", timeout=20)
+    r = ChatRunner(store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run", timeout=20)
     yield r
     await r.close(keep=False)
 
@@ -92,7 +93,9 @@ async def test_claude_reads_a_named_pipe_and_writes_a_file_not_the_tracker(runne
 
 
 async def test_the_folder_goes_when_the_process_ends(store, tmp_path):
-    runner = ChatRunner(store, Claude(FAKE_CLAUDE), tmp_path, tmp_path / "run", idle_s=0.1)
+    runner = ChatRunner(
+        store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run", idle_s=0.1
+    )
     store.create_chat("c1")
     await runner.send("c1", "hello")
     await finish(runner, "c1")
@@ -107,7 +110,9 @@ async def test_a_chat_id_that_is_not_a_plain_name_is_refused(runner, store):
 
 
 async def test_idle_process_ends_and_the_next_message_resumes_the_session(store, tmp_path):
-    runner = ChatRunner(store, Claude(FAKE_CLAUDE), tmp_path, tmp_path / "run", idle_s=0.1)
+    runner = ChatRunner(
+        store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run", idle_s=0.1
+    )
     store.create_chat("c1")
     await runner.send("c1", "hello")
     await finish(runner, "c1")
@@ -255,7 +260,9 @@ async def test_stop_kills_a_process_that_ignores_the_interrupt(runner, store, mo
 
 
 async def test_a_turn_over_the_time_limit_is_ended(store, tmp_path):
-    runner = ChatRunner(store, Claude(FAKE_CLAUDE), tmp_path, tmp_path / "run", timeout=0.3)
+    runner = ChatRunner(
+        store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run", timeout=0.3
+    )
     store.create_chat("c1")
     await runner.send("c1", "DEAF")
     await finish(runner, "c1")
@@ -351,7 +358,9 @@ async def test_unknown_chat_is_refused(runner):
 
 
 async def test_missing_command_is_refused_and_keeps_no_message(store, tmp_path):
-    runner = ChatRunner(store, Claude(["/nonexistent/claude"]), tmp_path, tmp_path / "run")
+    runner = ChatRunner(
+        store, {"claude": Claude(["/nonexistent/claude"])}, tmp_path, tmp_path / "run"
+    )
     store.create_chat("c1")
     with pytest.raises(ChatError, match="cannot start Claude"):
         await runner.send("c1", "hi")
@@ -416,7 +425,11 @@ async def test_a_session_live_in_another_process_is_refused(store, tmp_path):
         return True
 
     runner = ChatRunner(
-        store, Claude(FAKE_CLAUDE), tmp_path, tmp_path / "run", live_elsewhere=live_elsewhere
+        store,
+        {"claude": Claude(FAKE_CLAUDE)},
+        tmp_path,
+        tmp_path / "run",
+        live_elsewhere=live_elsewhere,
     )
     store.create_chat("c1", session_started=True)
     with pytest.raises(ChatError, match="open in another Claude process"):
@@ -434,7 +447,11 @@ async def test_a_failed_live_check_refuses_the_resume(store, tmp_path):
         raise RuntimeError("claude agents did not answer")
 
     runner = ChatRunner(
-        store, Claude(FAKE_CLAUDE), tmp_path, tmp_path / "run", live_elsewhere=live_elsewhere
+        store,
+        {"claude": Claude(FAKE_CLAUDE)},
+        tmp_path,
+        tmp_path / "run",
+        live_elsewhere=live_elsewhere,
     )
     store.create_chat("c1", session_started=True)
     with pytest.raises(ChatError, match="cannot check .* did not answer"):
@@ -450,7 +467,7 @@ async def test_stop_kills_claude_inside_a_wrapper_shell(store, tmp_path, monkeyp
         "sh",
         *FAKE_CLAUDE,
     ]
-    runner = ChatRunner(store, Claude(wrapper), tmp_path, tmp_path / "run")
+    runner = ChatRunner(store, {"claude": Claude(wrapper)}, tmp_path, tmp_path / "run")
     store.create_chat("c1")
     await runner.send("c1", "DEAF")
     await until(lambda: runner.draft("c1"), "the first words")
@@ -463,14 +480,14 @@ async def test_stop_kills_claude_inside_a_wrapper_shell(store, tmp_path, monkeyp
 
 
 async def test_a_new_runner_attaches_to_claude_and_gets_the_answer(store, tmp_path):
-    first = ChatRunner(store, Claude(FAKE_CLAUDE), tmp_path, tmp_path / "run")
+    first = ChatRunner(store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run")
     store.create_chat("c1")
     await first.send("c1", "SLOWER")
     await until(lambda: first.draft("c1"), "the first words")
     pid = first._live["c1"].proc.pid
     await first.close()
     os.killpg(pid, 0)
-    second = ChatRunner(store, Claude(FAKE_CLAUDE), tmp_path, tmp_path / "run")
+    second = ChatRunner(store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run")
     assert await second.attach() == ["c1"]
     assert second.running("c1")
     await finish(second, "c1")
@@ -488,7 +505,7 @@ async def test_a_new_runner_attaches_to_claude_and_gets_the_answer(store, tmp_pa
 
 
 async def test_attach_reads_what_an_ended_claude_left_and_removes_its_folder(store, tmp_path):
-    first = ChatRunner(store, Claude(FAKE_CLAUDE), tmp_path, tmp_path / "run")
+    first = ChatRunner(store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run")
     store.create_chat("c1")
     await first.send("c1", "hello")
     pid = first._live["c1"].proc.pid
@@ -497,7 +514,7 @@ async def test_attach_reads_what_an_ended_claude_left_and_removes_its_folder(sto
     await until(lambda: b'"type": "result"' in out.read_bytes(), "the answer in the file")
     os.killpg(pid, signal.SIGTERM)
     await until(lambda: not os.path.exists(f"/proc/{pid}"), "the exit")
-    second = ChatRunner(store, Claude(FAKE_CLAUDE), tmp_path, tmp_path / "run")
+    second = ChatRunner(store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run")
     assert await second.attach() == ["c1"]
     await until(lambda: not second._live, "the end of the old events")
     assert roles(store, "c1")[-1] == ("assistant", "new 1: hello")
@@ -511,7 +528,7 @@ async def test_attach_never_signals_a_pid_that_now_belongs_to_another_program(st
     (folder / "pid").write_text(str(os.getpid()))
     (folder / "out.jsonl").write_bytes(b"")
     store.create_chat("c1")
-    runner = ChatRunner(store, Claude(FAKE_CLAUDE), tmp_path, tmp_path / "run")
+    runner = ChatRunner(store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run")
     await runner.attach()
     assert not runner._live["c1"].proc.alive
     runner._kill(runner._live["c1"])
@@ -548,7 +565,9 @@ async def test_a_subagent_report_does_not_take_the_place_of_a_user_message(runne
 
 
 async def test_an_idle_chat_with_a_background_task_runs_until_the_task_ends(store, tmp_path):
-    runner = ChatRunner(store, Claude(FAKE_CLAUDE), tmp_path, tmp_path / "run", idle_s=0.1)
+    runner = ChatRunner(
+        store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run", idle_s=0.1
+    )
     store.create_chat("c1")
     await runner.send("c1", "BGTASK")
     await finish(runner, "c1")
@@ -566,7 +585,9 @@ async def test_a_chat_with_a_scheduled_prompt_stays_up_and_is_not_evicted(
     store, tmp_path, monkeypatch
 ):
     monkeypatch.setattr(chat_mod, "MAX_LIVE", 1)
-    runner = ChatRunner(store, Claude(FAKE_CLAUDE), tmp_path, tmp_path / "run", idle_s=0.1)
+    runner = ChatRunner(
+        store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run", idle_s=0.1
+    )
     store.create_chat("c1")
     store.create_chat("c2")
     await runner.send("c1", "CRON")
@@ -579,12 +600,14 @@ async def test_a_chat_with_a_scheduled_prompt_stays_up_and_is_not_evicted(
 
 
 async def test_a_new_runner_keeps_the_scheduled_prompt_it_finds(store, tmp_path):
-    first = ChatRunner(store, Claude(FAKE_CLAUDE), tmp_path, tmp_path / "run")
+    first = ChatRunner(store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run")
     store.create_chat("c1")
     await first.send("c1", "CRON")
     await finish(first, "c1")
     await first.close()
-    second = ChatRunner(store, Claude(FAKE_CLAUDE), tmp_path, tmp_path / "run", idle_s=0.1)
+    second = ChatRunner(
+        store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run", idle_s=0.1
+    )
     await second.attach()
     await asyncio.sleep(0.4)
     assert "c1" in second._live
@@ -609,3 +632,38 @@ async def test_a_background_subagent_step_is_not_the_chats_turn(runner, store):
         ("tool", "Read /x/note.txt"),
         ("assistant", "new 2: hello"),
     ]
+
+
+class AgentPicksTheId(claude.Claude):
+    """Claude, but the agent names the session itself, as Codex does."""
+
+    def __init__(self):
+        super().__init__(FAKE_CLAUDE)
+        self.sessions = []
+
+    def argv(self, session_id, resume, fork_from):
+        self.sessions.append((session_id, resume))
+        return super().argv(session_id, resume, fork_from)
+
+    def parse(self, line):
+        return [Started("agent-7") if isinstance(e, Started) else e for e in super().parse(line)]
+
+
+async def test_an_agent_that_names_its_session_is_resumed_by_that_name(store, tmp_path):
+    harness = AgentPicksTheId()
+    runner = ChatRunner(store, {"claude": harness}, tmp_path, tmp_path / "run", idle_s=0.1)
+    store.create_chat("c1")
+    await runner.send("c1", "hi")
+    await finish(runner, "c1")
+    assert store.chat("c1")["session_id"] == "agent-7"
+    await until(lambda: not runner.owns("c1"), "the idle end")
+    await runner.send("c1", "again")
+    await finish(runner, "c1")
+    await runner.close(keep=False)
+    assert harness.sessions == [("c1", False), ("agent-7", True)]
+
+
+async def test_a_chat_for_an_agent_this_tracker_lacks_is_refused(runner, store):
+    store.create_chat("c1", harness="codex")
+    with pytest.raises(ChatError, match="cannot run codex chats"):
+        await runner.send("c1", "hi")
