@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from .chat import SYNTHETIC_MODEL, tool_line
+from .claude import SYNTHETIC_MODEL, tool_line
 
 log = logging.getLogger(__name__)
 

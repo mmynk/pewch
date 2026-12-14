@@ -6,7 +6,8 @@ import pytest
 from support import FAKE_CLAUDE
 
 from tracker import chat as chat_mod
-from tracker.chat import ChatError, ChatRunner, claude_args, interrupt_line, tool_line, user_line
+from tracker.chat import ChatError, ChatRunner
+from tracker.claude import claude_args, interrupt_line, tool_line, user_line
 
 
 @pytest.fixture
