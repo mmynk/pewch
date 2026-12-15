@@ -141,7 +141,8 @@ def parse_args(argv: list[str], home: Path) -> argparse.Namespace:
     )
     parser.add_argument(
         "--reload",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=False,
         help="restart the server when pewch source changes; open pages reload too",
     )
     config = home / "config.toml"
@@ -153,6 +154,12 @@ def parse_args(argv: list[str], home: Path) -> argparse.Namespace:
             parser.error(f"{config}: unknown option {', '.join(unknown)}")
         parser.set_defaults(**defaults)
     return parser.parse_args(argv)
+
+
+def server_args(argv: list[str]) -> list[str]:
+    """The options for the server that the supervisor runs. They turn reload off, which
+    config.toml may turn on."""
+    return [a for a in argv if a != "--reload"] + ["--no-reload"]
 
 
 def service_main(argv: list[str], home: Path) -> None:
@@ -184,9 +191,7 @@ def main() -> None:
     plugin_packages = packages(home / "plugins")
     logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
     if args.reload:
-        supervise(
-            [a for a in sys.argv[1:] if a != "--reload"], [p.resolve() for p in plugin_packages]
-        )
+        supervise(server_args(sys.argv[1:]), [p.resolve() for p in plugin_packages])
         return
     log_to_file(args.log_file or args.db.parent / "pewch.log")
 

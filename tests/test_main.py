@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from pewch.__main__ import HOST, listen_args, parse_args, prepare_socket
+from pewch.__main__ import HOST, listen_args, parse_args, prepare_socket, server_args
 
 
 def test_the_default_listens_only_on_the_socket(tmp_path):
@@ -59,3 +59,11 @@ def test_config_sets_the_defaults_and_the_command_line_wins(tmp_path):
     (tmp_path / "config.toml").write_text('chat_dir = "~/work"\n')
     with pytest.raises(SystemExit):
         parse_args([], tmp_path)
+
+
+def test_the_supervised_server_turns_off_a_reload_from_the_config(tmp_path):
+    (tmp_path / "config.toml").write_text("reload = true\n")
+    assert parse_args([], tmp_path).reload is True
+    child = server_args(["--reload", "--name", "hub"])
+    assert child == ["--name", "hub", "--no-reload"]
+    assert parse_args(child, tmp_path).reload is False
