@@ -596,3 +596,17 @@ async def test_reading_a_chat_clears_its_unread_mark(client, store):
     assert (response.status, await response.json()) == (200, {"read": reply})
     assert (await (await client.get("/api/chats")).json())["chats"][0]["unread"] == ""
     assert (await client.post("/api/chats/nope/read", data="{}", headers=JSON)).status == 404
+
+
+async def test_archive_takes_only_true_or_false(client, store):
+    store.create_chat("c1")
+    for bad in ['{"archived": 1}', '{"archived": "yes"}']:
+        response = await client.post("/api/chats/c1/archive", data=bad, headers=JSON)
+        assert response.status == 400
+    response = await client.post("/api/chats/c1/archive", data="{}", headers=JSON)
+    assert (response.status, await response.json()) == (200, {"archived": True})
+    assert store.chat("c1")["archived"] is True
+    body = '{"archived": false}'
+    assert (await client.post("/api/chats/c1/archive", data=body, headers=JSON)).status == 200
+    assert store.chat("c1")["archived"] is False
+    assert (await client.post("/api/chats/no/archive", data="{}", headers=JSON)).status == 404

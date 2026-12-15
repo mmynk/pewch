@@ -225,14 +225,14 @@ async def test_a_chat_quiet_for_a_week_folds_into_older_and_a_message_brings_it_
     store._db.execute("UPDATE chats SET updated_at = ? WHERE id = 'c1'", (hour_ago,))
     await page.goto("/chat")
     await expect(page.locator("#chats > li .title")).to_have_text(["this week"])
-    await expect(page.locator("#older-here summary")).to_have_text("Older (1)")
-    await expect(page.locator("#older-here li .title")).to_be_hidden()
-    await page.click("#older-here summary")
-    await page.click("#older-here li")
+    await expect(page.locator("#archive-here summary")).to_have_text("Archive (1)")
+    await expect(page.locator("#archive-here li .title")).to_be_hidden()
+    await page.click("#archive-here summary")
+    await page.click("#archive-here li")
     await send(page, "hello")
     await expect(page.locator(".msg.assistant")).to_have_text("new 1: hello")
     await expect(page.locator("#chats > li .title")).to_have_text(["last month", "this week"])
-    await expect(page.locator("#older-here")).to_be_empty()
+    await expect(page.locator("#archive-here")).to_be_empty()
 
 
 async def test_a_phone_shows_the_list_or_one_chat_and_nothing_wider_than_the_screen(page, store):
@@ -290,3 +290,33 @@ async def test_a_dot_marks_an_unread_reply_or_error_until_the_chat_opens(page, s
     await expect(page.locator(".msg.error")).to_be_visible()
     await expect(dots).to_have_count(1)
     assert store.chat("c2")["unread"] == ""
+
+
+async def test_an_archived_chat_waits_in_the_archive_until_a_message(page, store):
+    store.create_chat("c1", title="short one")
+    store.add_chat_message("c1", "assistant", "done")
+    store.create_chat("c2", title="keep")
+    await page.goto("/chat")
+    await page.hover("#chats li >> text=short one")
+    await page.click("#chats li:has-text('short one') .arch")
+    await expect(page.locator("#chats > li .title")).to_have_text(["keep"])
+    await expect(page.locator("#archive-here summary")).to_have_text("Archive (1)")
+    assert store.chat("c1")["archived"] is True
+    await page.click("#archive-here summary")
+    await page.click("#archive-here li")
+    await send(page, "one more")
+    await expect(page.locator(".msg.assistant").last).to_have_text("new 1: one more")
+    await expect(page.locator("#chats > li .title")).to_have_text(["short one", "keep"])
+    await expect(page.locator("#archive-here")).to_be_empty()
+
+
+async def test_the_archive_button_in_the_archive_takes_a_chat_out(page, store):
+    store.create_chat("c1", title="old")
+    store.add_chat_message("c1", "assistant", "done")
+    store.archive_chat("c1", True)
+    await page.goto("/chat")
+    await page.click("#archive-here summary")
+    await page.hover("#archive-here li")
+    await page.click("#archive-here li .arch")
+    await expect(page.locator("#chats > li .title")).to_have_text(["old"])
+    assert store.chat("c1")["archived"] is False

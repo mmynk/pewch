@@ -460,6 +460,16 @@ async def mark_chat_read(request: web.Request) -> web.Response:
     return web.json_response({"read": message_id})
 
 
+async def archive_chat(request: web.Request) -> web.Response:
+    """Puts the chat in the archive, or takes it out with {"archived": false}."""
+    chat = _chat_or_404(request)
+    archived = (await _json_object(request)).get("archived", True)
+    if not isinstance(archived, bool):
+        raise web.HTTPBadRequest(text="archived must be true or false")
+    request.app[STORE].archive_chat(chat["id"], archived)
+    return web.json_response({"archived": archived})
+
+
 async def delete_chat(request: web.Request) -> web.Response:
     """Removes the chat, its messages and its attached files. Claude's own session file stays."""
     chat = _chat_or_404(request)
@@ -695,6 +705,7 @@ def create_app(
     app.router.add_post("/api/chats/{chat_id}/cwd", set_chat_cwd)
     app.router.add_post("/api/chats/{chat_id}/delete", delete_chat)
     app.router.add_post("/api/chats/{chat_id}/read", mark_chat_read)
+    app.router.add_post("/api/chats/{chat_id}/archive", archive_chat)
     app.router.add_post("/api/chats/{chat_id}/queue/cancel", cancel_queued)
     app.router.add_get("/api/sessions", list_sessions)
     app.router.add_post("/api/sessions/{session_id}/continue", continue_session)

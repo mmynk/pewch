@@ -69,9 +69,14 @@ UNREAD = (
     " WHEN EXISTS (SELECT 1 FROM chat_messages m WHERE m.chat_id = chats.id"
     " AND m.id > chats.read_id AND m.role = 'assistant') THEN 1 ELSE 0 END"
 )
+# Archived, and no message came after the archive.
+ARCHIVED = (
+    "archived_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM chat_messages m"
+    " WHERE m.chat_id = chats.id AND m.id > chats.archived_id)"
+)
 CHAT_COLUMNS = (
     "id, title, session_started, state, created_at, updated_at, cwd, fork_from, revision,"
-    f" harness, session_id, {UNREAD}"
+    f" harness, session_id, {ARCHIVED}, {UNREAD}"
 )
 UNREAD_KINDS = {2: "problem", 1: "reply"}
 
@@ -112,6 +117,7 @@ class Store:
                 "harness": "TEXT NOT NULL DEFAULT 'claude'",
                 "session_id": "TEXT",
                 "read_id": "INTEGER NOT NULL DEFAULT 0",
+                "archived_id": "INTEGER",
             },
         )
         if "read_id" in added:
@@ -360,6 +366,17 @@ class Store:
         with self._transaction():
             self._db.execute("UPDATE chats SET session_id = ? WHERE id = ?", (session_id, chat_id))
 
+    def archive_chat(self, chat_id: str, archived: bool) -> None:
+        """An archived chat stays in the archive until a message comes after its last one."""
+        with self._transaction():
+            self._db.execute(
+                "UPDATE chats SET archived_id = CASE WHEN ? THEN (SELECT COALESCE(MAX(id), 0)"
+                " FROM chat_messages m WHERE m.chat_id = chats.id) END WHERE id = ?",
+                (archived, chat_id),
+            )
+            self._bump()
+        self._notify_if(True)
+
     def mark_read(self, chat_id: str, message_id: int) -> None:
         """The reader saw every message up to message_id. Read state never moves back."""
         with self._transaction():
@@ -437,6 +454,7 @@ def _chat(row: tuple[Any, ...]) -> dict[str, Any]:
         revision,
         harness,
         session_id,
+        archived,
         unread,
     ) = row
     return {
@@ -452,6 +470,7 @@ def _chat(row: tuple[Any, ...]) -> dict[str, Any]:
         "harness": harness,
         # An agent that takes the runner's id for a new session stores none of its own.
         "session_id": session_id or chat_id,
+        "archived": bool(archived),
         "unread": UNREAD_KINDS.get(unread, ""),
     }
 

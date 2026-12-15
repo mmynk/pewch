@@ -135,3 +135,15 @@ def test_an_older_database_starts_with_every_chat_read(tmp_path):
     s.add_chat_message("c1", "assistant", "new")
     assert s.chat("c1")["unread"] == "reply"
     s.close()
+
+
+def test_a_message_after_the_archive_ends_it(store):
+    store.create_chat("c1")
+    store.archive_chat("c1", True)
+    assert store.chat("c1")["archived"] is True
+    store.add_chat_message("c1", "assistant", "a reply from a loop")
+    assert store.chat("c1")["archived"] is False
+    store.archive_chat("c1", True)
+    assert [c["archived"] for c in store.chats()] == [True]
+    store.archive_chat("c1", False)
+    assert store.chat("c1")["archived"] is False

@@ -21,14 +21,16 @@ aside .small { font-size: 12px; margin: 0 0 6px; }
 .chats li, #sessions li { padding: 8px 10px; border-radius: 6px; margin-bottom: 2px; }
 .chats li { cursor: pointer; position: relative; }
 .far-error { margin: 0 0 6px; }
-.older > summary { padding: 4px 10px; font-size: 12px; color: var(--mute); cursor: pointer; }
-.older > summary:hover { color: var(--ink); }
-.chats li .del { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--mute); cursor: pointer; opacity: 0; transition: opacity .15s; }
-.chats li:hover .del, .chats li .del:focus-visible { opacity: 1; }
-@media (hover: none) { .chats li .del { opacity: .6; } }
-.chats li .del:hover { color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
-.chats li .del svg { width: 14px; height: 14px; }
-.chats li .title { padding-right: 22px; }
+.archive > summary { padding: 4px 10px; font-size: 12px; color: var(--mute); cursor: pointer; }
+.archive > summary:hover { color: var(--ink); }
+.chats li .acts { position: absolute; top: 6px; right: 6px; display: flex; gap: 2px; opacity: 0; transition: opacity .15s; }
+.chats li:hover .acts, .chats li .acts:focus-within { opacity: 1; }
+@media (hover: none) { .chats li .acts { opacity: .6; } }
+.chats li .acts button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--mute); cursor: pointer; }
+.chats li .acts .arch:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.chats li .acts .del:hover { color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
+.chats li .acts svg { width: 14px; height: 14px; }
+.chats li .title { padding-right: 50px; }
 .chats li:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
 .chats li.on, #sessions li.on { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .chats .title, #sessions .title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

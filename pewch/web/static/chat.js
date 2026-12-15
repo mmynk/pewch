@@ -262,7 +262,7 @@ function drawFar() {
     h("h2", {}, h("span", {}, `Chats on ${f.name}`), drawAddButton(h("button"), f.name, f.name)),
     f.error ? h("p", { class: "far-error mute small" }, `Cannot reach ${f.name}: ${f.error}`)
       : f.chats ? [h("ol", { class: "chats" }, ...f.chats.filter(isRecent).map((c) => chatItem(c, f.name))),
-        ...olderFold(f.chats.filter((c) => !isRecent(c)), f.name)] : null)));
+        ...archiveFold(f.chats.filter((c) => !isRecent(c)), f.name)] : null)));
 }
 
 // A dot for what came after the reader last saw the chat: red for an error or a blocked
@@ -276,11 +276,18 @@ function unreadDot(c, key) {
 
 function chatItem(c, host) {
   const key = host ? `${host}/${c.id}` : c.id;
+  const archived = !isRecent(c);
   return h("li", { class: key === current ? "on" : "", onclick: () => open(key) },
-    host ? null : h("button", {
-      type: "button", class: "del", title: "Delete chat", "aria-label": `Delete ${c.title}`,
-      onclick: (e) => { e.stopPropagation(); deleteChat(c); },
-    }, icon("trash")),
+    h("span", { class: "acts" },
+      c.running || c.tasks.length ? null : h("button", {
+        type: "button", class: "arch", title: archived ? "Take out of the archive" : "Archive",
+        "aria-label": `${archived ? "Unarchive" : "Archive"} ${c.title}`,
+        onclick: (e) => { e.stopPropagation(); setArchived(c, host, !archived); },
+      }, icon(archived ? "unarchive" : "archive")),
+      host ? null : h("button", {
+        type: "button", class: "del", title: "Delete chat", "aria-label": `Delete ${c.title}`,
+        onclick: (e) => { e.stopPropagation(); deleteChat(c); },
+      }, icon("trash"))),
     h("div", { class: "title" }, unreadDot(c, key), c.title),
     h("div", { class: "when" },
       agents.length > 1 ? `${c.agent} · ` : null,
@@ -289,31 +296,42 @@ function chatItem(c, host) {
       ago(c.updated_at)));
 }
 
-// A chat with no message for a week folds into "Older", unless it still works. A new message
-// brings it back, because the list orders chats by their last message.
-const OLDER_MS = 7 * 24 * 3600 * 1000;
-const openOlder = new Set(); // the hosts whose "Older" fold the reader opened
+// The archive holds a chat that the reader archived, and a chat with no message for a week.
+// A working chat stays out. A new message brings a chat back: the list orders chats by their
+// last message, and the server ends an archive when a message comes after it.
+const QUIET_MS = 7 * 24 * 3600 * 1000;
+const openArchive = new Set(); // the hosts whose archive fold the reader opened
 
 function isRecent(c) {
-  return c.running || c.tasks.length > 0 || Date.now() - Date.parse(c.updated_at) < OLDER_MS;
+  if (c.running || c.tasks.length > 0) return true;
+  return !c.archived && Date.now() - Date.parse(c.updated_at) < QUIET_MS;
 }
 
-function olderFold(old, host) {
+function archiveFold(old, host) {
   if (!old.length) return [];
   const holdsCurrent = old.some((c) => (host ? `${host}/${c.id}` : c.id) === current);
-  const fold = h("details", { class: "older" },
-    h("summary", {}, `Older (${old.length})`),
+  const fold = h("details", { class: "archive" },
+    h("summary", {}, `Archive (${old.length})`),
     h("ol", { class: "chats" }, ...old.map((c) => chatItem(c, host))));
-  fold.open = holdsCurrent || openOlder.has(host);
+  fold.open = holdsCurrent || openArchive.has(host);
   fold.addEventListener("toggle", () => {
-    if (fold.open) openOlder.add(host);
-    else openOlder.delete(host);
+    if (fold.open) openArchive.add(host);
+    else openArchive.delete(host);
   });
   return [fold];
 }
 
+async function setArchived(c, host, archived) {
+  try {
+    await api(`${host ? `/h/${host}` : ""}/api/chats/${c.id}/archive`, { archived });
+    await loadList();
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
 function chatKey(chats) {
-  return chats.map((c) => [c.id, c.title, c.agent, c.running, c.tasks.length, c.unread, ago(c.updated_at)]);
+  return chats.map((c) => [c.id, c.title, c.agent, c.running, c.tasks.length, c.unread, c.archived, ago(c.updated_at)]);
 }
 
 const loadList = oneAtATime(async () => {
@@ -336,8 +354,8 @@ const loadList = oneAtATime(async () => {
   document.getElementById("new-here").hidden = !farHosts.length;
   const recent = body.chats.filter(isRecent);
   document.getElementById("chats").replaceChildren(...recent.map((c) => chatItem(c, "")));
-  document.getElementById("older-here").replaceChildren(
-    ...olderFold(body.chats.filter((c) => !isRecent(c)), ""));
+  document.getElementById("archive-here").replaceChildren(
+    ...archiveFold(body.chats.filter((c) => !isRecent(c)), ""));
 });
 
 // Each "html" value comes from the server's Markdown renderer, which escapes raw HTML.
