@@ -494,12 +494,19 @@ class ChatRunner:
                 )
         finally:
             os.close(claude_in)
-        proc = _Process(child.pid, child)
-        _write_atomic(folder / "pid", str(child.pid))
-        pipe = await self._open_pipe(folder)
-        if pipe is None:
-            proc.signal_group(signal.SIGKILL)
-            raise OSError("cannot open the input pipe")
+        # Until the runner holds the process, a failure here kills it. A process that the
+        # runner does not hold keeps its session open, so no later message can resume it.
+        try:
+            proc = _Process(child.pid, child)
+            _write_atomic(folder / "pid", str(child.pid))
+            pipe = await self._open_pipe(folder)
+            if pipe is None:
+                raise OSError("cannot open the input pipe")
+        except BaseException:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(child.pid, signal.SIGKILL)
+            child.wait()
+            raise
         return proc, pipe
 
     @staticmethod

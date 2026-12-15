@@ -683,3 +683,26 @@ async def test_a_chat_for_an_agent_this_server_lacks_is_refused(runner, store):
     store.create_chat("c1", harness="codex")
     with pytest.raises(ChatError, match="cannot run codex chats"):
         await runner.send("c1", "hi")
+
+
+async def test_a_process_that_the_runner_cannot_hold_is_killed(runner, store, monkeypatch):
+    started = []
+
+    def broken(pid, child=None):
+        started.append(pid)
+        raise AttributeError("module 'os' has no attribute 'pidfd_open'")
+
+    monkeypatch.setattr(chat_mod, "_Process", broken)
+    store.create_chat("c1")
+    with pytest.raises(AttributeError):
+        await runner.send("c1", "hello")
+    assert len(started) == 1
+
+    def gone():
+        try:
+            os.killpg(started[0], 0)
+        except ProcessLookupError:
+            return True
+        return False
+
+    await until(gone, "the end of the process group")
