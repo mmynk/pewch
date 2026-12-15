@@ -54,3 +54,37 @@ def test_repeated_stop_signals_end_the_server_once(tmp_path):
     took = time.monotonic() - first
     assert (supervisor.wait(5), took < 2.0) == (0, True)
     assert not Path(f"/proc/{server}").exists()
+
+
+def start_supervisor(tmp_path, script):
+    child = tmp_path / "child.sh"
+    child.write_text(script)
+    child.chmod(0o755)
+    code = (
+        "import sys; from pewch import reload; "
+        f"sys.executable = {str(child)!r}; reload.supervise([], [], poll_s=0.1)"
+    )
+    supervisor = subprocess.Popen([sys.executable, "-c", code], cwd=Path(__file__).parents[1])
+    children = Path(f"/proc/{supervisor.pid}/task/{supervisor.pid}/children")
+    for _ in range(100):
+        if supervisor.poll() is not None or children.read_text().split():
+            break
+        time.sleep(0.05)
+    return supervisor, children
+
+
+def test_the_server_ends_when_the_supervisor_is_killed(tmp_path):
+    supervisor, children = start_supervisor(tmp_path, "#!/bin/sh\nwhile :; do sleep 0.05; done\n")
+    server = int(children.read_text().split()[0])
+    supervisor.kill()
+    supervisor.wait(5)
+    for _ in range(40):
+        if not Path(f"/proc/{server}").exists():
+            break
+        time.sleep(0.05)
+    assert not Path(f"/proc/{server}").exists()
+
+
+def test_the_supervisor_exits_when_the_server_exits_by_itself(tmp_path):
+    supervisor, _ = start_supervisor(tmp_path, "#!/bin/sh\nsleep 0.3\nexit 3\n")
+    assert supervisor.wait(5) == 3
