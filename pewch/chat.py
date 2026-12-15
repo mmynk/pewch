@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .harness import (
+from .agents.harness import (
     Answer,
     Busy,
     Delta,

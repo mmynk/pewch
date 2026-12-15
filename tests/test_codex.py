@@ -3,10 +3,10 @@ import asyncio
 import pytest
 from support import FAKE_CODEX
 
-from pewch import codex
+from pewch.agents import codex
+from pewch.agents.codex import Codex, parse, tool_line
+from pewch.agents.harness import Notice, TurnEnded
 from pewch.chat import ChatRunner
-from pewch.codex import Codex, parse, tool_line
-from pewch.harness import Notice, TurnEnded
 
 
 @pytest.fixture

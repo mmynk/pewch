@@ -3,8 +3,8 @@ import json
 import pytest
 from support import FAKE_CLAUDE
 
-from pewch import sessions as sessions_mod
-from pewch.sessions import LiveListError, Sessions, history, subtitle, summarize, title
+from pewch.agents import sessions as sessions_mod
+from pewch.agents.sessions import LiveListError, Sessions, history, subtitle, summarize, title
 
 S1 = "11111111-1111-4111-8111-111111111111"
 S2 = "22222222-2222-4222-8222-222222222222"

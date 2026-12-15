@@ -6,10 +6,10 @@ import pytest
 from support import FAKE_CLAUDE
 
 from pewch import chat as chat_mod
-from pewch import claude
+from pewch.agents import claude
+from pewch.agents.claude import Claude, claude_args, interrupt_line, tool_line, user_line
+from pewch.agents.harness import Started
 from pewch.chat import ChatError, ChatRunner
-from pewch.claude import Claude, claude_args, interrupt_line, tool_line, user_line
-from pewch.harness import Started
 
 
 @pytest.fixture

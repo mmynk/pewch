@@ -20,9 +20,10 @@ from pathlib import Path
 
 from aiohttp import web
 
+from .agents.claude import Claude
+from .agents.codex import Codex
+from .agents.sessions import Sessions
 from .chat import ChatRunner
-from .claude import Claude
-from .codex import Codex
 from .connections import Connections
 from .hosts import Hosts, listening
 from .markup import set_text_links
@@ -33,7 +34,6 @@ from .reload import supervise
 from .remote import add, list_hosts, remove
 from .reviews import Reviews
 from .service import install, uninstall, unit_folder
-from .sessions import Sessions
 from .store import Store
 from .sync import Syncer
 from .uploads import Uploads

@@ -17,6 +17,7 @@ from urllib.parse import quote, urlsplit
 
 from aiohttp import web
 
+from .agents.sessions import LiveListError, Sessions, history, title
 from .chat import LIVE_ELSEWHERE, ChatError, ChatRunner
 from .docs import MARKDOWN, Doc, DocIndex, is_public, render_markdown
 from .hosts import Hosts
@@ -25,7 +26,6 @@ from .message_parts import user_parts
 from .model import LINK_KINDS, PRIORITIES, STATUSES, InvalidTask, link_kinds, parse_task
 from .plugins import Plugin
 from .reviews import Reviews
-from .sessions import LiveListError, Sessions, history, title
 from .store import Store
 from .sync import Syncer
 from .uploads import MAX_BYTES, UploadError, Uploads, with_files
