@@ -29,6 +29,7 @@ from .model import set_id_links, set_review_ids
 from .plugins import load, packages
 from .reload import supervise
 from .reviews import Reviews
+from .service import install, uninstall, unit_folder
 from .sessions import Sessions
 from .store import Store
 from .sync import Syncer
@@ -81,7 +82,12 @@ def listen_args(sock: Path, port: int | None) -> dict[str, object]:
 def parse_args(argv: list[str], home: Path) -> argparse.Namespace:
     """Each option takes its default from config.toml in the home, then from the command
     line. A key there is an option name without the dashes."""
-    parser = argparse.ArgumentParser(prog="pewch", description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="pewch",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="To run the server as a systemd user service: pewch service install [OPTIONS]",
+    )
     parser.add_argument(
         "--socket",
         type=a_path,
@@ -149,10 +155,31 @@ def parse_args(argv: list[str], home: Path) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def service_main(argv: list[str], home: Path) -> None:
+    parser = argparse.ArgumentParser(
+        prog="pewch service", description="Run the server as a systemd user service."
+    )
+    parser.add_argument("action", choices=["install", "uninstall"])
+    parser.add_argument(
+        "options", nargs=argparse.REMAINDER, help="server options for the service, such as --reload"
+    )
+    args = parser.parse_args(argv)
+    if args.action == "uninstall":
+        notes = uninstall(unit_folder())
+    else:
+        sock = parse_args(args.options, home).socket
+        notes = install(args.options, unit_folder(), sock.is_socket() and listening(sock))
+    for note in notes:
+        print(note)
+
+
 def main() -> None:
     home = pewch_home()
     home.mkdir(parents=True, exist_ok=True)
     os.chmod(home, 0o700)
+    if sys.argv[1:2] == ["service"]:
+        service_main(sys.argv[2:], home)
+        return
     args = parse_args(sys.argv[1:], home)
     plugin_packages = packages(home / "plugins")
     logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
