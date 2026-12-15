@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from .hosts import read_remotes
-from .process import die_with_parent
+from .system.process import die_with_parent
 
 SSH_OPTIONS = (
     "-N",

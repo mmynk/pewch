@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from pewch import process
+from pewch.system import process
 
 
 @pytest.fixture(params=["os", "syscall"])

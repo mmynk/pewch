@@ -30,12 +30,12 @@ from .markup import set_text_links
 from .mcp import Tools
 from .model import set_id_links, set_review_ids
 from .plugins import load, packages
-from .reload import supervise
 from .remote import add, list_hosts, remove
 from .reviews import Reviews
-from .service import install, uninstall, unit_folder
 from .store import Store
 from .sync import Syncer
+from .system.reload import supervise
+from .system.service import install, uninstall, unit_folder
 from .uploads import Uploads
 from .web import create_app
 

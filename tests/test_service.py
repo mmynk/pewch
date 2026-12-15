@@ -2,7 +2,7 @@ import subprocess
 
 import pytest
 
-from pewch import service
+from pewch.system import service
 
 
 class Systemd:

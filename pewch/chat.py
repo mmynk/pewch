@@ -41,8 +41,8 @@ from .agents.harness import (
     Tool,
     TurnEnded,
 )
-from .process import pidfd_open
 from .store import Store
+from .system.process import pidfd_open
 
 log = logging.getLogger(__name__)
 

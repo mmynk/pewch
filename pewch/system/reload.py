@@ -14,7 +14,7 @@ from .process import die_with_parent
 
 log = logging.getLogger(__name__)
 
-PACKAGE = Path(__file__).parent
+PACKAGE = Path(__file__).parents[1]
 WATCHED = frozenset({".py", ".js", ".css", ".html"})
 STOP_GRACE_S = 10.0
 
