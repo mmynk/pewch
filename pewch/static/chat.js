@@ -417,6 +417,11 @@ function messageEl(m) {
     const bubble = els.find((el) => el.matches(".msg.user"));
     return bubble && text ? els.map((el) => (el === bubble ? withCopy(el, text) : el)) : els;
   }
+  if (m.repeats > 1) {
+    const last = new Date(m.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return [h("div", { class: `msg ${m.role}`, title: `${m.since} to ${m.at}` }, m.text,
+      h("span", { class: "times" }, `${m.repeats} times · last ${last}`))];
+  }
   if (m.html !== undefined) return [withCopy(htmlEl("div", { class: `msg ${m.role} md`, title: m.at }, m.html), m.text, m.html)];
   return [h("div", { class: `msg ${m.role}`, title: m.at }, m.text)];
 }
@@ -541,37 +546,71 @@ function trimAtBottom() {
   log.scrollTop = log.scrollHeight;
 }
 
-// The drawn messages: how many, and the element of the tool run at the end, which a later
-// tool message joins.
+// The same error again and again, such as a scheduled turn with no credentials, shows as one
+// message with a count.
+function foldRepeats(messages) {
+  const out = [];
+  for (const m of messages) {
+    const prev = out.at(-1);
+    if (prev && m.role === "error" && prev.role === "error" && prev.text === m.text) {
+      out[out.length - 1] = { ...m, repeats: (prev.repeats || 1) + 1, since: prev.since || prev.at };
+    } else {
+      out.push(m);
+    }
+  }
+  return out;
+}
+
+// The messages at the end of the list that the next message m joins in one element: the tool
+// run before a tool message, or the same error before an error.
+function joinedTail(messages, m) {
+  if (m.role === "tool") return trailingTools(messages);
+  let i = messages.length;
+  while (m.role === "error" && i > 0 && messages[i - 1].role === "error" && messages[i - 1].text === m.text) i--;
+  return messages.slice(i);
+}
+
+function drawMany(messages) {
+  return withRuns(foldRepeats(messages), messageEl);
+}
+
+// The drawn messages: the element at the end, which a later tool message or the same error
+// joins.
 let drawn = { tail: null };
+
+function tailOf(box) {
+  const last = view.messages.at(-1);
+  return last && (last.role === "tool" || last.role === "error") ? box.lastElementChild : null;
+}
 
 function drawMessages() {
   const box = document.getElementById("msgs");
   const folds = foldStates(box);
-  box.replaceChildren(...withRuns(view.messages, messageEl));
+  box.replaceChildren(...drawMany(view.messages));
   for (const d of box.querySelectorAll("details[data-key]")) {
     if (folds.has(d.dataset.key)) d.open = folds.get(d.dataset.key);
   }
-  drawn = { tail: trailingTools(view.messages).length ? box.lastElementChild : null };
+  drawn = { tail: tailOf(box) };
   document.getElementById("older").hidden = !view.more;
 }
 
-// Adds the new messages after the drawn ones. Only the tool run at the end is drawn again.
+// Adds the new messages after the drawn ones. Only the element at the end that the first new
+// message joins is drawn again.
 function appendMessages(added) {
   const box = document.getElementById("msgs");
-  let todo = added;
-  if (drawn.tail && added[0].role === "tool") {
+  const before = view.messages.length - added.length;
+  const joined = drawn.tail ? joinedTail(view.messages.slice(0, before), added[0]) : [];
+  if (joined.length) {
     const open = drawn.tail.matches("details") && drawn.tail.open;
-    const before = view.messages.length - added.length;
-    todo = [...trailingTools(view.messages.slice(0, before)), ...added];
+    const todo = [...joined, ...added];
     drawn.tail.remove();
-    box.append(...withRuns(todo, messageEl));
+    box.append(...drawMany(todo));
     const run = box.querySelector(`details[data-key="run:${todo[0].id}"]`);
     if (run) run.open = open;
   } else {
-    box.append(...withRuns(todo, messageEl));
+    box.append(...drawMany(added));
   }
-  drawn = { tail: trailingTools(view.messages).length ? box.lastElementChild : null };
+  drawn = { tail: tailOf(box) };
 }
 
 // The working line, background work and waiting messages, drawn again only when they change.

@@ -1,3 +1,4 @@
+import re
 from datetime import UTC, datetime, timedelta
 
 from playwright.async_api import expect
@@ -250,3 +251,20 @@ async def test_a_phone_shows_the_list_or_one_chat_and_nothing_wider_than_the_scr
     await page.click("#new")
     await expect(page.locator("#text")).to_be_visible()
     await expect(page.locator("aside")).to_be_hidden()
+
+
+async def test_the_same_error_again_shows_once_with_a_count(page, store):
+    store.create_chat("c1")
+    store.add_chat_message("c1", "assistant", "No change.")
+    for _ in range(2):
+        store.add_chat_message("c1", "error", "API Error: no credentials")
+    await page.goto("/chat#c1")
+    times = page.locator(".msg.error .times")
+    await expect(times).to_have_text(re.compile(r"^2 times · last \d\d:\d\d( [AP]M)?$"))
+    store.add_chat_message("c1", "error", "API Error: no credentials")
+    store.add_chat_message("c1", "error", "API Error: rate limit")
+    await page.evaluate("refresh()")
+    await expect(page.locator(".msg.error")).to_have_count(2)
+    first = page.locator(".msg.error").first
+    await expect(first).to_contain_text("API Error: no credentials3 times · last ")
+    await expect(page.locator(".msg.error").last).to_have_text("API Error: rate limit")
