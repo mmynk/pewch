@@ -206,7 +206,14 @@ main { display: flex; flex-direction: column; min-height: 0; position: relative;
 .folder:hover { color: var(--ink); background: var(--code-bg); }
 .folder.fixed { cursor: default; }
 .folder.fixed:hover { color: var(--mute); background: none; }
-.agent { flex: none; font: 13px var(--ui); padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--raised); color: var(--ink); }
+/* The pickers read as one phrase, such as "Claude on devbox". The caret is two gradients, so
+   it takes the text colour in both themes. */
+.pick { flex: none; appearance: none; field-sizing: content; font: 500 13px var(--ui); color: var(--soft); padding: 4px 24px 4px 10px; border: 1px solid var(--line); border-radius: 999px; cursor: pointer;
+  background: linear-gradient(45deg, transparent 50%, currentColor 50%) calc(100% - 13px) 55% / 4px 4px no-repeat,
+    linear-gradient(135deg, currentColor 50%, transparent 50%) calc(100% - 9px) 55% / 4px 4px no-repeat, transparent; }
+.pick:hover { color: var(--ink); background-color: color-mix(in srgb, var(--ink) 5%, transparent); }
+.pick:focus-visible { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.pick option { color: var(--ink); background: var(--surface); }
 .cwd-form { display: flex; align-items: center; gap: 6px; }
 .cwd-form input { width: min(420px, 40vw); font: 12px var(--mono); padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--raised); color: var(--ink); }
 .where .small { font-size: 12px; padding: 4px 10px; }

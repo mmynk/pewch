@@ -735,7 +735,7 @@ function drawHosts() {
   const select = document.getElementById("host");
   select.hidden = Boolean(current) || !farHosts.length;
   const names = ["", ...farHosts];
-  const labels = names.map((n) => n || hostName || "here");
+  const labels = names.map((n) => (n || hostName ? `on ${n || hostName}` : "here"));
   if (select.dataset.names !== labels.join()) {
     select.dataset.names = labels.join();
     select.replaceChildren(...names.map((n, i) => h("option", { value: n }, labels[i])));

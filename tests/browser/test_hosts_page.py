@@ -84,7 +84,7 @@ async def test_a_new_chat_starts_on_the_host_picked_in_the_message_box(page, sto
     await page.goto("/chat")
     await expect(page.locator("#far h2")).to_have_text(["Chats on far"])
     await page.click("#new")
-    await expect(page.locator("#host option")).to_have_text(["here", "far"])
+    await expect(page.locator("#host option")).to_have_text(["here", "on far"])
     await page.select_option("#host", "far")
     await expect(page.locator("#cwd")).to_contain_text("New chats on far read in ")
     await page.fill("#text", "hello")
