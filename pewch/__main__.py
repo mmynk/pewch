@@ -11,6 +11,7 @@ import argparse
 import asyncio
 import logging
 import os
+import re
 import shlex
 import sys
 import tomllib
@@ -60,6 +61,17 @@ def pewch_home() -> Path:
 
 def a_path(value: str) -> Path:
     return Path(value).expanduser()
+
+
+ORIGIN = re.compile(r"^https://[a-z0-9.-]+(:[0-9]+)?$")
+
+
+def an_origin(value: str) -> str:
+    """An https origin with no path. A page there may send writes, so it must be exact."""
+    origin = value.strip().rstrip("/").lower()
+    if not ORIGIN.fullmatch(origin):
+        raise argparse.ArgumentTypeError(f"{value}: give an origin such as https://name.example")
+    return origin
 
 
 def prepare_socket(path: Path) -> None:
@@ -145,6 +157,12 @@ def parse_args(argv: list[str], home: Path) -> argparse.Namespace:
         help="the name of this host on the page; without one, its chats show as here",
     )
     parser.add_argument(
+        "--origin",
+        action="append",
+        default=[],
+        help="an https origin, such as a tunnel URL, whose pages may also write; repeatable",
+    )
+    parser.add_argument(
         "--reload",
         action=argparse.BooleanOptionalAction,
         default=False,
@@ -158,7 +176,12 @@ def parse_args(argv: list[str], home: Path) -> argparse.Namespace:
         if unknown := sorted(set(defaults) - known):
             parser.error(f"{config}: unknown option {', '.join(unknown)}")
         parser.set_defaults(**defaults)
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    try:
+        args.origin = sorted({an_origin(origin) for origin in args.origin})
+    except argparse.ArgumentTypeError as error:
+        parser.error(str(error))
+    return args
 
 
 def server_args(argv: list[str]) -> list[str]:
@@ -241,7 +264,7 @@ def main() -> None:
     os.umask(0o077)
     hosts = Hosts(args.hosts, args.name, home / "remotes")
     connections = Connections(home / "remotes", args.hosts)
-    app = create_app(store, plugins, syncer, chat, sessions, uploads, hosts)
+    app = create_app(store, plugins, syncer, chat, sessions, uploads, hosts, args.origin)
 
     async def lifecycle(app: web.Application):
         attached = await chat.attach()

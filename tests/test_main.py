@@ -67,3 +67,11 @@ def test_the_supervised_server_turns_off_a_reload_from_the_config(tmp_path):
     child = server_args(["--reload", "--name", "hub"])
     assert child == ["--name", "hub", "--no-reload"]
     assert parse_args(child, tmp_path).reload is False
+
+
+def test_an_origin_must_be_https_with_no_path(tmp_path):
+    (tmp_path / "config.toml").write_text('origin = ["https://Pewch.Tail1234.TS.Net/"]\n')
+    assert parse_args([], tmp_path).origin == ["https://pewch.tail1234.ts.net"]
+    for bad in ["http://me.example", "https://me.example/chat", "*"]:
+        with pytest.raises(SystemExit):
+            parse_args(["--origin", bad], tmp_path)

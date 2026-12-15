@@ -92,6 +92,20 @@ async def test_write_from_own_page_is_allowed(client):
     assert resp.status == 202
 
 
+async def test_write_from_a_named_origin_is_allowed_and_only_from_it(
+    aiohttp_client, store, tmp_path
+):
+    app, chat = make_app(store, tmp_path, origins=["https://pewch.tail1234.ts.net"])
+    client = await aiohttp_client(app)
+    named = {**JSON, "Origin": "https://pewch.tail1234.ts.net"}
+    other = {**JSON, "Origin": "https://evil.tail1234.ts.net"}
+    assert (await client.post("/api/refresh", data="{}", headers=named)).status == 202
+    assert (await client.post("/api/refresh", data="{}", headers=other)).status == 403
+    form = {"Content-Type": "text/plain", "Origin": "https://pewch.tail1234.ts.net"}
+    assert (await client.post("/api/refresh", data="{}", headers=form)).status == 415
+    await chat.close(keep=False)
+
+
 async def test_form_post_is_refused(client):
     resp = await client.post(
         "/api/import", data="project=demo", headers={"Content-Type": "text/plain"}

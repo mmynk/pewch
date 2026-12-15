@@ -9,6 +9,7 @@ import contextlib
 import json
 import os
 import uuid
+from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -53,6 +54,7 @@ CHAT: web.AppKey[ChatRunner] = web.AppKey("chat", ChatRunner)
 SESSIONS: web.AppKey[Sessions] = web.AppKey("sessions", Sessions)
 UPLOADS: web.AppKey[Uploads] = web.AppKey("uploads", Uploads)
 HOSTS: web.AppKey[Hosts] = web.AppKey("hosts", Hosts)
+ORIGINS: web.AppKey[frozenset[str]] = web.AppKey("origins", frozenset)
 MAX_BODY = MAX_BYTES * 4 // 3 + 64 * 1024
 """A file comes as base64 in JSON, which is a third larger than the file."""
 
@@ -93,16 +95,21 @@ def _hostname(value: str) -> str:
 async def local_only(request: web.Request, handler: Any) -> web.StreamResponse:
     """Refuses a Host header that is not loopback, which stops DNS rebinding.
 
-    A write must also come from this origin, or from a client that sends no Origin
-    header (curl, a script). A page on another site sends its own Origin, so it cannot write.
+    A write must also come from this origin, from an origin named with --origin, or from a
+    client that sends no Origin header (curl, a script). A page on another site sends its own
+    Origin, so it cannot write.
     """
     if _hostname(request.host) not in LOCAL_HOSTS:
         raise web.HTTPForbidden(text="host not allowed")
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         origin = request.headers.get("Origin")
-        if origin is not None and (
-            urlsplit(origin).scheme != "http"
-            or _hostname(urlsplit(origin).netloc) not in LOCAL_HOSTS
+        if (
+            origin is not None
+            and origin not in request.app[ORIGINS]
+            and (
+                urlsplit(origin).scheme != "http"
+                or _hostname(urlsplit(origin).netloc) not in LOCAL_HOSTS
+            )
         ):
             raise web.HTTPForbidden(text="origin not allowed")
         if request.content_type != "application/json":
@@ -618,8 +625,10 @@ def create_app(
     sessions: Sessions,
     uploads: Uploads,
     hosts: Hosts | None = None,
+    origins: Sequence[str] = (),
 ) -> web.Application:
     app = web.Application(middlewares=[local_only], client_max_size=MAX_BODY)
+    app[ORIGINS] = frozenset(origins)
     app.on_response_prepare.append(no_cache_static)
     hub = Hub()
     store.on_change(hub.publish)
