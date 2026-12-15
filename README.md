@@ -33,7 +33,7 @@ The page uses three fonts: Merriweather for answers, Instrument Sans for the res
 Mono for code. They stay out of git. Download them once, or the page uses system fonts:
 
 ```sh
-uv run python -m pewch.fonts
+uv run python -m pewch.web.fonts
 ```
 
 Chats start `claude` directly. Log in once with `claude` in a terminal on the host, and

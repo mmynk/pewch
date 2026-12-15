@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 from support import make_app
 
-from pewch import web as web_mod
-from pewch.web import CHAT, HUB
+from pewch.web import app as web_mod
+from pewch.web.app import CHAT, HUB
 
 ROW = {"id": "a", "name": "A", "reviews": ["PR-1"], "decision": "Ship on Friday?"}
 JSON = {"Content-Type": "application/json"}

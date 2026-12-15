@@ -12,7 +12,7 @@ from pewch.chat.uploads import Uploads
 from pewch.plugins import Plugin
 from pewch.reviews import Reviews, ReviewState
 from pewch.tasks.sync import Syncer
-from pewch.web import create_app
+from pewch.web.app import create_app
 
 FAKE_CLAUDE = [sys.executable, "-I", str(Path(__file__).with_name("fake_claude.py"))]
 FAKE_CODEX = [sys.executable, "-I", str(Path(__file__).with_name("fake_codex.py"))]

@@ -9,7 +9,7 @@ from yarl import URL
 from pewch.hosts import hub as hub_mod
 from pewch.hosts.hub import Hosts
 from pewch.store import Store
-from pewch.web import HOSTS
+from pewch.web.app import HOSTS
 
 
 @pytest.fixture

@@ -37,7 +37,7 @@ from .store import Store
 from .system.reload import supervise
 from .system.service import install, uninstall, unit_folder
 from .tasks.sync import Syncer
-from .web import create_app
+from .web.app import create_app
 
 HOST = "127.0.0.1"
 
