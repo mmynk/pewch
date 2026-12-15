@@ -29,7 +29,7 @@ async def far(tmp_path):
 
 @pytest.fixture
 async def site(store, tmp_path, far):
-    app, chat = make_app(store, tmp_path, hosts=Hosts(tmp_path / "hosts", "hub"))
+    app, chat = make_app(store, tmp_path, hosts=Hosts(tmp_path / "hosts", ""))
     server = TestServer(app, host="127.0.0.1")
     await server.start_server()
     yield f"http://127.0.0.1:{server.port}"
@@ -41,7 +41,7 @@ async def test_each_host_shows_its_chats_in_its_own_section(page, store, far):
     store.create_chat("c1", title="near chat")
     far.create_chat("f1", title="far chat")
     await page.goto("/chat")
-    await expect(page.locator("#here")).to_have_text("Chats on hub")
+    await expect(page.locator("#here")).to_have_text("Chats here")
     await expect(page.locator("#chats li .title")).to_have_text(["near chat"])
     await expect(page.locator("#far h2")).to_have_text(["Chats on far"])
     await expect(page.locator("#far li .title")).to_have_text(["far chat"])

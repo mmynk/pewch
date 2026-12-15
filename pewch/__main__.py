@@ -12,7 +12,6 @@ import asyncio
 import logging
 import os
 import shlex
-import socket
 import sys
 import tomllib
 from logging.handlers import RotatingFileHandler
@@ -142,8 +141,8 @@ def parse_args(argv: list[str], home: Path) -> argparse.Namespace:
     )
     parser.add_argument(
         "--name",
-        default=socket.gethostname().split(".")[0],
-        help="the name of this host on the page",
+        default="",
+        help="the name of this host on the page; without one, its chats show as here",
     )
     parser.add_argument(
         "--reload",

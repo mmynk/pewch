@@ -86,7 +86,7 @@ which every local account can reach; use it only on a desktop that no one else u
 | `--claude-command` | `claude` | Command that starts Claude Code. |
 | `--codex-command` | `codex` | Command that starts Codex. Chats add `app-server`. |
 | `--hosts` | `~/.pewch/hosts` | Folder where other hosts forward their pewch socket. |
-| `--name` | the short host name | The name of this host on the page. |
+| `--name` | none | The name of this host on the page. Without one, its chats show under "Chats here". |
 | `--reload` | off | Restart the server when a file in `pewch/` changes. Open pages reload by themselves. A file with a syntax error does not restart it, so the running server stays up. |
 
 ### Other hosts

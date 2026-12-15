@@ -231,7 +231,7 @@ const loadList = oneAtATime(async () => {
   listKey = key;
   recentWorkspaces = body.workspaces;
   drawFolderOptions();
-  setText(document.getElementById("here"), far.length ? `Chats on ${hostName}` : "Chats here");
+  setText(document.getElementById("here"), hostName ? `Chats on ${hostName}` : "Chats here");
   document.getElementById("chats").replaceChildren(...body.chats.map((c) => chatItem(c, "")));
   document.getElementById("far").replaceChildren(...far.map((f) => h("section", { class: "host" },
     h("h2", {}, `Chats on ${f.name}`),
