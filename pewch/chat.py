@@ -41,6 +41,7 @@ from .harness import (
     Tool,
     TurnEnded,
 )
+from .process import pidfd_open
 from .store import Store
 
 log = logging.getLogger(__name__)
@@ -77,7 +78,7 @@ class _Process:
         try:
             if pid <= 0:
                 raise ProcessLookupError
-            self._fd = os.pidfd_open(pid)
+            self._fd = pidfd_open(pid)
         except ProcessLookupError:
             self.exited.set_result(None)
             return
