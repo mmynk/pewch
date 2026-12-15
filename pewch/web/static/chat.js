@@ -284,9 +284,9 @@ function chatItem(c, host) {
         "aria-label": `${archived ? "Unarchive" : "Archive"} ${c.title}`,
         onclick: (e) => { e.stopPropagation(); setArchived(c, host, !archived); },
       }, icon(archived ? "unarchive" : "archive")),
-      host ? null : h("button", {
+      h("button", {
         type: "button", class: "del", title: "Delete chat", "aria-label": `Delete ${c.title}`,
-        onclick: (e) => { e.stopPropagation(); deleteChat(c); },
+        onclick: (e) => { e.stopPropagation(); deleteChat(c, key); },
       }, icon("trash"))),
     h("div", { class: "title" }, unreadDot(c, key), c.title),
     h("div", { class: "when" },
@@ -309,11 +309,10 @@ function isRecent(c) {
 
 function archiveFold(old, host) {
   if (!old.length) return [];
-  const holdsCurrent = old.some((c) => (host ? `${host}/${c.id}` : c.id) === current);
   const fold = h("details", { class: "archive" },
     h("summary", {}, `Archive (${old.length})`),
     h("ol", { class: "chats" }, ...old.map((c) => chatItem(c, host))));
-  fold.open = holdsCurrent || openArchive.has(host);
+  fold.open = openArchive.has(host);
   fold.addEventListener("toggle", () => {
     if (fold.open) openArchive.add(host);
     else openArchive.delete(host);
@@ -323,7 +322,7 @@ function archiveFold(old, host) {
 
 async function setArchived(c, host, archived) {
   try {
-    await api(`${host ? `/h/${host}` : ""}/api/chats/${c.id}/archive`, { archived });
+    await api(chatUrl(host ? `${host}/${c.id}` : c.id, "/archive"), { archived });
     await loadList();
   } catch (err) {
     showError(err.message);
@@ -909,22 +908,22 @@ document.getElementById("cwd-form").addEventListener("submit", async (e) => {
 });
 
 // A chat with no messages and no work goes without a question: nothing in it can be lost.
-async function deleteChat(c) {
+async function deleteChat(c, key) {
   const idle = !c.running && !c.tasks.length;
   const work = idle ? "" : ` ${c.agent} stops, with its background work.`;
   if (!(c.empty && idle) && !confirm(`Delete "${c.title}"? Its messages and attached files go.${work} ${c.agent} keeps its own session file.`)) return;
   // The chat closes before the delete, so a reload that the delete causes does not ask for it.
-  const wasOpen = c.id === current;
+  const wasOpen = key === current;
   if (wasOpen) {
     current = null;
     document.getElementById("stop").hidden = true;
     history.replaceState(null, "", location.pathname);
   }
   try {
-    await api(`/api/chats/${c.id}/delete`, {});
+    await api(chatUrl(key, "/delete"), {});
     await refresh();
   } catch (err) {
-    if (wasOpen) current = c.id;
+    if (wasOpen) current = key;
     showError(err.message);
   }
 }

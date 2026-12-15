@@ -126,3 +126,12 @@ async def test_a_host_that_hangs_holds_up_no_other_list(page, store, far, tmp_pa
     for writer in held:
         writer.close()
     slow.close()
+
+
+async def test_a_chat_on_another_host_can_be_deleted(page, store, far):
+    far.create_chat("f1", title="far chat")
+    await page.goto("/chat")
+    await page.hover("#far li")
+    await page.click("#far li .del")
+    await expect(page.locator("#far li")).to_have_count(0)
+    assert far.chats() == []

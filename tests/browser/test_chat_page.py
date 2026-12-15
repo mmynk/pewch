@@ -320,3 +320,13 @@ async def test_the_archive_button_in_the_archive_takes_a_chat_out(page, store):
     await page.click("#archive-here li .arch")
     await expect(page.locator("#chats > li .title")).to_have_text(["old"])
     assert store.chat("c1")["archived"] is False
+
+
+async def test_the_archive_stays_closed_when_the_open_chat_goes_into_it(page, store):
+    store.create_chat("c1", title="short one")
+    store.add_chat_message("c1", "assistant", "done")
+    await page.goto("/chat#c1")
+    await page.hover("#chats li")
+    await page.click("#chats li .arch")
+    await expect(page.locator("#archive-here summary")).to_have_text("Archive (1)")
+    await expect(page.locator("#archive-here details")).to_have_js_property("open", False)
