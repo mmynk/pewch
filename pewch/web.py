@@ -28,8 +28,8 @@ from .model import LINK_KINDS, PRIORITIES, STATUSES, InvalidTask, link_kinds, pa
 from .plugins import Plugin
 from .reviews import Reviews
 from .store import Store
-from .sync import Syncer
-from .view import task_rows
+from .tasks.sync import Syncer
+from .tasks.view import task_rows
 
 STATIC = Path(__file__).parent / "static"
 LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]", "::1"})

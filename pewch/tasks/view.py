@@ -6,9 +6,9 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import quote
 
-from .model import Task, link_url
-from .reviews import Reviews
-from .store import StoredReview, StoredTask
+from ..model import Task, link_url
+from ..reviews import Reviews
+from ..store import StoredReview, StoredTask
 
 
 def drift(task: Task, reviews: dict[str, StoredReview]) -> str:

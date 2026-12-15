@@ -3,7 +3,7 @@ from support import FakeSource, review
 from pewch.model import parse_task
 from pewch.plugins import Plugin
 from pewch.reviews import ReviewError, Reviews
-from pewch.sync import Syncer
+from pewch.tasks.sync import Syncer
 
 
 class Rows(Plugin):

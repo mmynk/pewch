@@ -4,7 +4,7 @@ from support import FakeSource, review
 from pewch.model import parse_task
 from pewch.reviews import Reviews
 from pewch.store import StoredReview
-from pewch.view import drift, task_rows
+from pewch.tasks.view import drift, task_rows
 
 
 def reviews(*states):

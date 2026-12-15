@@ -11,7 +11,7 @@ from pewch.chat.runner import ChatRunner
 from pewch.chat.uploads import Uploads
 from pewch.plugins import Plugin
 from pewch.reviews import Reviews, ReviewState
-from pewch.sync import Syncer
+from pewch.tasks.sync import Syncer
 from pewch.web import create_app
 
 FAKE_CLAUDE = [sys.executable, "-I", str(Path(__file__).with_name("fake_claude.py"))]

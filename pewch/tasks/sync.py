@@ -7,11 +7,11 @@ import contextlib
 import logging
 from typing import Any
 
-from .mcp import McpError
-from .model import InvalidTask, parse_task
-from .plugins import Context, Plugin
-from .reviews import ReviewError, Reviews
-from .store import Store, now
+from ..mcp import McpError
+from ..model import InvalidTask, parse_task
+from ..plugins import Context, Plugin
+from ..reviews import ReviewError, Reviews
+from ..store import Store, now
 
 log = logging.getLogger(__name__)
 
