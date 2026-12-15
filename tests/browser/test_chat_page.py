@@ -330,3 +330,19 @@ async def test_the_archive_stays_closed_when_the_open_chat_goes_into_it(page, st
     await page.click("#chats li .arch")
     await expect(page.locator("#archive-here summary")).to_have_text("Archive (1)")
     await expect(page.locator("#archive-here details")).to_have_js_property("open", False)
+
+
+async def test_long_words_tool_runs_and_tables_stay_inside_a_phone_screen(page, store):
+    store.create_chat("c1")
+    for n in range(8):
+        store.add_chat_message("c1", "tool", f"mcp__server-with-a-long-name__ToolNumber{n}")
+    word = "a" * 120
+    table = "| " + " | ".join(f"column {n}" for n in range(12)) + " |\n" + "|---" * 12 + "|"
+    store.add_chat_message("c1", "assistant", f"See `{word}` and {word}.\n\n{table}")
+    await page.set_viewport_size({"width": 390, "height": 844})
+    await page.goto("/chat#c1")
+    await expect(page.locator(".msg.assistant")).to_be_visible()
+    widths = await page.evaluate(
+        "[...document.querySelectorAll('.log')].map((l) => l.scrollWidth - l.clientWidth)"
+    )
+    assert widths == [0]

@@ -983,9 +983,14 @@ function recallStep(box, step) {
   return true;
 }
 
+// On a touch screen, Enter adds a line and the Send button sends.
+function onTouch() {
+  return matchMedia("(pointer: coarse)").matches;
+}
+
 document.getElementById("text").addEventListener("keydown", (e) => {
   const box = e.target;
-  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !onTouch()) {
     e.preventDefault();
     document.getElementById("composer").requestSubmit();
   } else if (e.key === "Escape" && document.getElementById("stop").hidden === false) {
@@ -1034,12 +1039,21 @@ function putBack(texts) {
 // With messages waiting, cancel takes them back. With none, it stops Claude. A turn that shows
 // nothing yet also gives its message back to the box. Claude Code stops every background task
 // and agent with the turn, so the page asks first.
+// Claude Code's stop ends the turn and every background agent with it, and it has no way to
+// spare them. A background shell command runs on.
+function stopQuestion(tasks) {
+  const n = tasks.filter((t) => t.kind === "Agent").length;
+  if (!n) return "";
+  const agents = n === 1 ? "the background agent" : `the ${n} background agents`;
+  return `Stop also ends ${agents} of this chat. Claude Code cannot stop only this reply. Stop?`;
+}
+
 async function cancel() {
   if (!current) return;
   try {
     if (held.length && await takeBack()) return;
-    const n = background.length;
-    if (n && !confirm(`Stop also ends the ${n === 1 ? "background task" : `${n} background tasks`} of this chat. Stop?`)) return;
+    const question = stopQuestion(background);
+    if (question && !confirm(question)) return;
     const { restored } = await api(chatUrl(current, "/stop"), { undo: true });
     if (restored) putBack([restored]);
     await loadChat();
