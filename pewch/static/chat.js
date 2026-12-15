@@ -25,12 +25,20 @@ function showError(text) {
   banner.textContent = text || "";
 }
 
-async function api(path, body) {
-  const res = await fetch(path, body === undefined ? {} : {
+async function api(path, body, waitMs) {
+  const options = body === undefined ? {} : {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-  });
+  };
+  if (waitMs) options.signal = AbortSignal.timeout(waitMs);
+  let res;
+  try {
+    res = await fetch(path, options);
+  } catch (err) {
+    if (err.name === "TimeoutError") throw new Error(`no answer in ${waitMs / 1000} s`);
+    throw err;
+  }
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }
@@ -216,16 +224,45 @@ async function loadHosts() {
   followHosts();
 }
 
-function farChats() {
-  return Promise.all(farHosts.map((name) => api(`/h/${name}/api/chats`).then(
-    (b) => {
-      farInfo.set(name, { agents: b.agents, workspaces: b.workspaces, cwd: b.cwd });
-      return { name, chats: b.chats };
-    },
-    (err) => {
-      farInfo.delete(name);
-      return { name, error: err.message.split("\n")[0] || "no answer" };
-    })));
+// Each other host's list loads on its own, so a slow host holds up neither this host's list
+// nor another host's.
+const FAR_WAIT_MS = 5000;
+const farLists = new Map(); // host -> { chats } or { error }; a host missing here has not answered
+const farLoads = new Map();
+
+function loadFar(name) {
+  if (!farLoads.has(name)) {
+    farLoads.set(name, oneAtATime(async () => {
+      try {
+        const b = await api(`/h/${name}/api/chats`, undefined, FAR_WAIT_MS);
+        farInfo.set(name, { agents: b.agents, workspaces: b.workspaces, cwd: b.cwd });
+        farLists.set(name, { chats: b.chats });
+      } catch (err) {
+        farInfo.delete(name);
+        farLists.set(name, { error: err.message.split("\n")[0] || "no answer" });
+      }
+      drawFar();
+    }));
+  }
+  return farLoads.get(name)();
+}
+
+let farKey = "";
+
+function drawFar() {
+  drawHosts();
+  drawAgents();
+  if (!current) showFolder(nextFolder(), false);
+  const shown = farHosts.map((name) => ({ name, ...farLists.get(name) }));
+  const key = JSON.stringify([current, shown.map((f) => [f.name, f.error, f.chats && chatKey(f.chats)])]);
+  if (key === farKey) return;
+  farKey = key;
+  drawFolderOptions();
+  document.getElementById("far").replaceChildren(...shown.map((f) => h("section", { class: "host" },
+    h("h2", {}, h("span", {}, `Chats on ${f.name}`), drawAddButton(h("button"), f.name, f.name)),
+    f.error ? h("p", { class: "far-error mute small" }, `Cannot reach ${f.name}: ${f.error}`)
+      : f.chats ? [h("ol", { class: "chats" }, ...f.chats.filter(isRecent).map((c) => chatItem(c, f.name))),
+        ...olderFold(f.chats.filter((c) => !isRecent(c)), f.name)] : null)));
 }
 
 function chatItem(c, host) {
@@ -271,15 +308,16 @@ function chatKey(chats) {
 }
 
 const loadList = oneAtATime(async () => {
-  const [body, far] = await Promise.all([api("/api/chats"), farChats()]);
+  for (const name of farHosts) loadFar(name);
+  const body = await api("/api/chats");
   trackTurns(body.chats);
   recentFolders = { latest: body.workspaces[0] || body.cwd, fallback: body.cwd };
   agents = body.agents;
   drawHosts();
   drawAgents();
   if (!current) showFolder(nextFolder(), false);
-  const key = JSON.stringify([current, body.workspaces, agents, hostName, farHosts, chatKey(body.chats),
-    far.map((f) => [f.name, f.error, f.chats && chatKey(f.chats)])]);
+  drawFar();
+  const key = JSON.stringify([current, body.workspaces, agents, hostName, farHosts, chatKey(body.chats)]);
   if (key === listKey) return;
   listKey = key;
   recentWorkspaces = body.workspaces;
@@ -291,11 +329,6 @@ const loadList = oneAtATime(async () => {
   document.getElementById("chats").replaceChildren(...recent.map((c) => chatItem(c, "")));
   document.getElementById("older-here").replaceChildren(
     ...olderFold(body.chats.filter((c) => !isRecent(c)), ""));
-  document.getElementById("far").replaceChildren(...far.map((f) => h("section", { class: "host" },
-    h("h2", {}, h("span", {}, `Chats on ${f.name}`), drawAddButton(h("button"), f.name, f.name)),
-    f.error ? h("p", { class: "far-error mute small" }, `Cannot reach ${f.name}: ${f.error}`)
-      : [h("ol", { class: "chats" }, ...f.chats.filter(isRecent).map((c) => chatItem(c, f.name))),
-        ...olderFold(f.chats.filter((c) => !isRecent(c)), f.name)])));
 });
 
 // Each "html" value comes from the server's Markdown renderer, which escapes raw HTML.

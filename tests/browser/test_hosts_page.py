@@ -105,3 +105,24 @@ async def test_the_plus_next_to_a_host_starts_a_chat_there(page, store, far):
     await page.reload()
     await page.click("#new")
     await expect(page.locator("#host")).to_have_value("")
+
+
+async def test_a_host_that_hangs_holds_up_no_other_list(page, store, far, tmp_path):
+    store.create_chat("c1", title="near chat")
+    far.create_chat("f1", title="far chat")
+    held = []
+
+    async def hang(reader, writer):
+        held.append(writer)
+        await reader.read()
+
+    slow = await asyncio.start_unix_server(hang, str(tmp_path / "hosts" / "slow.sock"))
+    await page.goto("/chat")
+    await expect(page.locator("#chats li .title")).to_have_text(["near chat"], timeout=2000)
+    await expect(page.locator("#far li .title")).to_have_text(["far chat"], timeout=2000)
+    await expect(page.locator("#far .far-error")).to_have_text(
+        "Cannot reach slow: no answer in 5 s", timeout=9000
+    )
+    for writer in held:
+        writer.close()
+    slow.close()
