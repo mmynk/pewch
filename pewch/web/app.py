@@ -257,7 +257,7 @@ async def get_events(request: web.Request) -> web.StreamResponse:
                 break
             event, data = item
             await response.write(f"event: {event}\ndata: {data}\n\n".encode())
-    except (ConnectionResetError, asyncio.CancelledError):
+    except ConnectionResetError, asyncio.CancelledError:
         pass
     finally:
         hub.unsubscribe(queue)

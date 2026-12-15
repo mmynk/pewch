@@ -197,5 +197,5 @@ def _tool_error_text(text: str) -> str:
     try:
         payload = json.loads(text)
         return str(payload["content"]["error"])[:300]
-    except (ValueError, KeyError, TypeError):
+    except ValueError, KeyError, TypeError:
         return text[:300] or "the tool returned an error"

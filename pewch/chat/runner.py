@@ -115,7 +115,7 @@ def _ours(pid: int, folder: Path) -> bool:
         real = folder.resolve()
         named = (Path(os.fsdecode(arg)).resolve() for arg in cmdline if arg.startswith(b"/"))
         return os.getpgid(pid) == pid and real in named
-    except (OSError, ProcessLookupError):
+    except OSError, ProcessLookupError:
         return False
 
 
@@ -128,7 +128,7 @@ def _write_atomic(path: Path, text: str) -> None:
 def _read_state(folder: Path) -> dict[str, Any]:
     try:
         state = json.loads((folder / "state.json").read_text())
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return {}
     return state if isinstance(state, dict) else {}
 
@@ -136,7 +136,7 @@ def _read_state(folder: Path) -> dict[str, Any]:
 def _read_int(path: Path) -> int | None:
     try:
         return int(path.read_text().strip())
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return None
 
 

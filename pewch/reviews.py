@@ -43,7 +43,7 @@ class ReviewState:
                 summary=str(data.get("summary", "")),
                 details=tuple(str(d) for d in data.get("details", ())),
             )
-        except (KeyError, TypeError):
+        except KeyError, TypeError:
             return None
 
 
