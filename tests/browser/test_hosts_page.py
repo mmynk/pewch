@@ -8,7 +8,7 @@ from aiohttp.test_utils import TestServer
 from playwright.async_api import expect
 from support import make_app
 
-from pewch.hosts import Hosts
+from pewch.hosts.hub import Hosts
 from pewch.store import Store
 
 

@@ -16,7 +16,7 @@ import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from .hosts import NAME, listening, read_remotes
+from .hub import NAME, listening, read_remotes
 
 UV_INSTALL = "curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh"
 FIND_UV = "command -v uv || { test -x ~/.local/bin/uv && echo ~/.local/bin/uv; }"

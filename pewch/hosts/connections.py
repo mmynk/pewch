@@ -11,8 +11,8 @@ import logging
 from collections.abc import Sequence
 from pathlib import Path
 
-from .hosts import read_remotes
-from .system.process import die_with_parent
+from ..system.process import die_with_parent
+from .hub import read_remotes
 
 SSH_OPTIONS = (
     "-N",

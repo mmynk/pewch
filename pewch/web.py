@@ -22,7 +22,7 @@ from .chat.message_parts import user_parts
 from .chat.runner import LIVE_ELSEWHERE, ChatError, ChatRunner
 from .chat.uploads import MAX_BYTES, UploadError, Uploads, with_files
 from .docs import MARKDOWN, Doc, DocIndex, is_public, render_markdown
-from .hosts import Hosts
+from .hosts.hub import Hosts
 from .markup import safe_html
 from .model import LINK_KINDS, PRIORITIES, STATUSES, InvalidTask, link_kinds, parse_task
 from .plugins import Plugin

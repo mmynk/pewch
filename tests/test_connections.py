@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from pewch import connections
-from pewch.connections import Connections, ssh_command
-from pewch.hosts import listening
+from pewch.hosts import connections
+from pewch.hosts.connections import Connections, ssh_command
+from pewch.hosts.hub import listening
 
 FAKE_SSH = [sys.executable, "-I", str(Path(__file__).with_name("fake_ssh.py"))]
 

@@ -6,8 +6,8 @@ from aiohttp import web
 from support import make_app
 from yarl import URL
 
-from pewch import hosts
-from pewch.hosts import Hosts
+from pewch.hosts import hub as hub_mod
+from pewch.hosts.hub import Hosts
 from pewch.store import Store
 from pewch.web import HOSTS
 
@@ -83,7 +83,7 @@ async def test_only_the_api_of_a_known_host_is_reachable(hub):
 
 
 async def test_the_page_hears_when_a_host_comes_and_goes(hub, tmp_path, monkeypatch):
-    monkeypatch.setattr(hosts, "SCAN_S", 0.05)
+    monkeypatch.setattr(hub_mod, "SCAN_S", 0.05)
     resp = await hub.get("/api/events")
 
     async def wait_for(event):

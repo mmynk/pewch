@@ -25,13 +25,13 @@ from .agents.codex import Codex
 from .agents.sessions import Sessions
 from .chat.runner import ChatRunner
 from .chat.uploads import Uploads
-from .connections import Connections
-from .hosts import Hosts, listening
+from .hosts.connections import Connections
+from .hosts.hub import Hosts, listening
+from .hosts.remote import add, list_hosts, remove
 from .markup import set_text_links
 from .mcp import Tools
 from .model import set_id_links, set_review_ids
 from .plugins import load, packages
-from .remote import add, list_hosts, remove
 from .reviews import Reviews
 from .store import Store
 from .sync import Syncer

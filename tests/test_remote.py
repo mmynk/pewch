@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from pewch import remote
-from pewch.remote import add, install_script, list_hosts, on_host, remove
+from pewch.hosts import remote
+from pewch.hosts.remote import add, install_script, list_hosts, on_host, remove
 
 
 class Shell:
