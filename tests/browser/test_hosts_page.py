@@ -70,7 +70,7 @@ async def test_a_chat_on_another_host_opens_and_answers_live(page, store, far):
     await expect(page).to_have_url("/chat#far/f1")
     await page.fill("#text", "hello")
     await page.press("#text", "Enter")
-    await expect(page.locator(".msg.assistant")).to_have_text("new 1: hello")
+    await expect(page.locator(".msg.assistant:not(.draft)")).to_have_text("new 1: hello")
     await expect(page.locator("#far li.on .title")).to_have_text("far chat")
     assert ([m["text"] for m in far.chat_messages("f1")], store.chats()) == (
         ["hello", "Read /x/note.txt", "new 1: hello"],

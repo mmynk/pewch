@@ -62,10 +62,18 @@ CREATE INDEX IF NOT EXISTS chat_messages_by_chat ON chat_messages (chat_id, id);
 """
 
 CHAT_ROLES = ("user", "assistant", "tool", "error")
+# What arrived after the last message the reader saw: 2 for an error, 1 for a reply, else 0.
+UNREAD = (
+    "CASE WHEN EXISTS (SELECT 1 FROM chat_messages m WHERE m.chat_id = chats.id"
+    " AND m.id > chats.read_id AND m.role = 'error') THEN 2"
+    " WHEN EXISTS (SELECT 1 FROM chat_messages m WHERE m.chat_id = chats.id"
+    " AND m.id > chats.read_id AND m.role = 'assistant') THEN 1 ELSE 0 END"
+)
 CHAT_COLUMNS = (
     "id, title, session_started, state, created_at, updated_at, cwd, fork_from, revision,"
-    " harness, session_id"
+    f" harness, session_id, {UNREAD}"
 )
+UNREAD_KINDS = {2: "problem", 1: "reply"}
 
 
 def now() -> str:
@@ -95,7 +103,7 @@ class Store:
         self._db = sqlite3.connect(str(path), isolation_level=None)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
-        self._add_columns(
+        added = self._add_columns(
             "chats",
             {
                 "cwd": "TEXT",
@@ -103,19 +111,27 @@ class Store:
                 "revision": "INTEGER NOT NULL DEFAULT 0",
                 "harness": "TEXT NOT NULL DEFAULT 'claude'",
                 "session_id": "TEXT",
+                "read_id": "INTEGER NOT NULL DEFAULT 0",
             },
         )
+        if "read_id" in added:
+            # Chats from before read state existed start read, so the list does not light up.
+            self._db.execute(
+                "UPDATE chats SET read_id = (SELECT COALESCE(MAX(id), 0) FROM chat_messages m"
+                " WHERE m.chat_id = chats.id)"
+            )
         self._listeners: list[Callable[[int], None]] = []
 
     def close(self) -> None:
         self._db.close()
 
-    def _add_columns(self, table: str, columns: dict[str, str]) -> None:
-        """Adds each column that a database made by an older version lacks."""
+    def _add_columns(self, table: str, columns: dict[str, str]) -> list[str]:
+        """Adds each column that a database made by an older version lacks, and names them."""
         have = {row[1] for row in self._db.execute(f"PRAGMA table_info({table})")}
-        for name, kind in columns.items():
-            if name not in have:
-                self._db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+        added = [name for name in columns if name not in have]
+        for name in added:
+            self._db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {columns[name]}")
+        return added
 
     def on_change(self, listener: Callable[[int], None]) -> None:
         self._listeners.append(listener)
@@ -344,6 +360,17 @@ class Store:
         with self._transaction():
             self._db.execute("UPDATE chats SET session_id = ? WHERE id = ?", (session_id, chat_id))
 
+    def mark_read(self, chat_id: str, message_id: int) -> None:
+        """The reader saw every message up to message_id. Read state never moves back."""
+        with self._transaction():
+            changed = self._db.execute(
+                "UPDATE chats SET read_id = ? WHERE id = ? AND read_id < ?",
+                (message_id, chat_id, message_id),
+            ).rowcount
+            if changed:
+                self._bump()
+        self._notify_if(changed)
+
     def set_chat_state(self, chat_id: str, state: str, session_started: bool | None = None) -> None:
         with self._transaction():
             self._db.execute("UPDATE chats SET state = ? WHERE id = ?", (state, chat_id))
@@ -410,6 +437,7 @@ def _chat(row: tuple[Any, ...]) -> dict[str, Any]:
         revision,
         harness,
         session_id,
+        unread,
     ) = row
     return {
         "id": chat_id,
@@ -424,6 +452,7 @@ def _chat(row: tuple[Any, ...]) -> dict[str, Any]:
         "harness": harness,
         # An agent that takes the runner's id for a new session stores none of its own.
         "session_id": session_id or chat_id,
+        "unread": UNREAD_KINDS.get(unread, ""),
     }
 
 

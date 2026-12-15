@@ -268,3 +268,25 @@ async def test_the_same_error_again_shows_once_with_a_count(page, store):
     first = page.locator(".msg.error").first
     await expect(first).to_contain_text("API Error: no credentials3 times · last ")
     await expect(page.locator(".msg.error").last).to_have_text("API Error: rate limit")
+
+
+async def test_a_dot_marks_an_unread_reply_or_error_until_the_chat_opens(page, store):
+    store.create_chat("c1", title="replied")
+    store.add_chat_message("c1", "assistant", "done")
+    store.create_chat("c2", title="failed")
+    store.add_chat_message("c2", "error", "Blocked: rm -rf /")
+    store.create_chat("c3", title="read")
+    store.mark_read("c3", store.add_chat_message("c3", "assistant", "seen"))
+    await page.goto("/chat")
+    dots = page.locator("#chats li .dot")
+    await expect(dots).to_have_count(2)
+    await expect(page.locator("#chats li", has_text="replied").locator(".dot")).to_have_class(
+        "dot reply"
+    )
+    await expect(page.locator("#chats li", has_text="failed").locator(".dot")).to_have_class(
+        "dot problem"
+    )
+    await page.click("#chats li >> text=failed")
+    await expect(page.locator(".msg.error")).to_be_visible()
+    await expect(dots).to_have_count(1)
+    assert store.chat("c2")["unread"] == ""

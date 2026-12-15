@@ -583,3 +583,16 @@ async def test_a_fault_answers_500_with_the_cause_in_one_line(aiohttp_client, st
     )
     assert (await client.get("/api/nothing-here")).status == 404
     await chat.close(keep=False)
+
+
+async def test_reading_a_chat_clears_its_unread_mark(client, store):
+    store.create_chat("c1")
+    reply = store.add_chat_message("c1", "assistant", "hello")
+    assert (await (await client.get("/api/chats")).json())["chats"][0]["unread"] == "reply"
+    for bad in ["{}", '{"id": "1"}', '{"id": true}', '{"id": -1}']:
+        response = await client.post("/api/chats/c1/read", data=bad, headers=JSON)
+        assert response.status == 400
+    response = await client.post("/api/chats/c1/read", data=f'{{"id": {reply}}}', headers=JSON)
+    assert (response.status, await response.json()) == (200, {"read": reply})
+    assert (await (await client.get("/api/chats")).json())["chats"][0]["unread"] == ""
+    assert (await client.post("/api/chats/nope/read", data="{}", headers=JSON)).status == 404

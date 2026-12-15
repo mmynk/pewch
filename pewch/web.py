@@ -450,6 +450,16 @@ async def set_chat_cwd(request: web.Request) -> web.Response:
     return web.json_response({"cwd": cwd})
 
 
+async def mark_chat_read(request: web.Request) -> web.Response:
+    """The reader saw the chat up to the message with this id."""
+    chat = _chat_or_404(request)
+    message_id = (await _json_object(request)).get("id")
+    if not isinstance(message_id, int) or isinstance(message_id, bool) or message_id < 0:
+        raise web.HTTPBadRequest(text="id must be a message id")
+    request.app[STORE].mark_read(chat["id"], message_id)
+    return web.json_response({"read": message_id})
+
+
 async def delete_chat(request: web.Request) -> web.Response:
     """Removes the chat, its messages and its attached files. Claude's own session file stays."""
     chat = _chat_or_404(request)
@@ -684,6 +694,7 @@ def create_app(
     app.router.add_post("/api/chats/{chat_id}/stop", stop_chat)
     app.router.add_post("/api/chats/{chat_id}/cwd", set_chat_cwd)
     app.router.add_post("/api/chats/{chat_id}/delete", delete_chat)
+    app.router.add_post("/api/chats/{chat_id}/read", mark_chat_read)
     app.router.add_post("/api/chats/{chat_id}/queue/cancel", cancel_queued)
     app.router.add_get("/api/sessions", list_sessions)
     app.router.add_post("/api/sessions/{session_id}/continue", continue_session)

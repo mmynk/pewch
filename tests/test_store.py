@@ -90,3 +90,48 @@ def test_replace_chat_messages_swaps_the_history(store):
         ("user", "a"),
         ("assistant", "b"),
     ]
+
+
+def test_a_reply_or_an_error_after_the_read_mark_is_unread(store):
+    store.create_chat("c1")
+    assert store.chat("c1")["unread"] == ""
+    store.add_chat_message("c1", "user", "hi")
+    assert store.chat("c1")["unread"] == ""
+    reply = store.add_chat_message("c1", "assistant", "hello")
+    assert store.chat("c1")["unread"] == "reply"
+    store.add_chat_message("c1", "error", "Blocked: rm -rf")
+    assert [c["unread"] for c in store.chats()] == ["problem"]
+    heard = []
+    store.on_change(heard.append)
+    store.mark_read("c1", reply)
+    assert store.chat("c1")["unread"] == "problem"
+    store.mark_read("c1", reply + 1)
+    assert store.chat("c1")["unread"] == ""
+    store.mark_read("c1", reply)
+    assert store.chat("c1")["unread"] == ""
+    assert len(heard) == 2
+
+
+def test_an_older_database_starts_with_every_chat_read(tmp_path):
+    path = tmp_path / "old.db"
+    db = sqlite3.connect(path)
+    db.execute(
+        "CREATE TABLE chats (id TEXT PRIMARY KEY, title TEXT NOT NULL, session_started INTEGER"
+        " NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'idle', created_at TEXT NOT NULL,"
+        " updated_at TEXT NOT NULL)"
+    )
+    db.execute(
+        "CREATE TABLE chat_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL,"
+        " at TEXT NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL)"
+    )
+    db.execute("INSERT INTO chats VALUES ('c1', 'old', 1, 'idle', 'a', 'b')")
+    db.execute(
+        "INSERT INTO chat_messages (chat_id, at, role, text) VALUES ('c1', 'a', 'error', 'x')"
+    )
+    db.commit()
+    db.close()
+    s = Store(path)
+    assert s.chat("c1")["unread"] == ""
+    s.add_chat_message("c1", "assistant", "new")
+    assert s.chat("c1")["unread"] == "reply"
+    s.close()

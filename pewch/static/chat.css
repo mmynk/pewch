@@ -35,6 +35,9 @@ aside .small { font-size: 12px; margin: 0 0 6px; }
 .chats .when, #sessions .when { font-size: 12px; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #sessions .subtitle { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chats .busy { color: var(--warn); }
+.chats .dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; vertical-align: 1px; }
+.chats .dot.reply { background: var(--s-done); }
+.chats .dot.problem { background: var(--s-failed); }
 #sessions .row { display: flex; gap: 6px; margin-top: 4px; }
 #sessions .row button { width: auto; font-size: 12px; padding: 2px 10px; }
 main { display: flex; flex-direction: column; min-height: 0; position: relative; }

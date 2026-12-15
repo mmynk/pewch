@@ -265,6 +265,15 @@ function drawFar() {
         ...olderFold(f.chats.filter((c) => !isRecent(c)), f.name)] : null)));
 }
 
+// A dot for what came after the reader last saw the chat: red for an error or a blocked
+// action, green for a reply. A working chat shows "working" instead.
+function unreadDot(c, key) {
+  if (!c.unread || c.running || key === current) return null;
+  const problem = c.unread === "problem";
+  return h("span", { class: `dot ${c.unread}`, title: problem ? "Needs you" : "New reply",
+    "aria-label": problem ? "Needs you" : "New reply" });
+}
+
 function chatItem(c, host) {
   const key = host ? `${host}/${c.id}` : c.id;
   return h("li", { class: key === current ? "on" : "", onclick: () => open(key) },
@@ -272,7 +281,7 @@ function chatItem(c, host) {
       type: "button", class: "del", title: "Delete chat", "aria-label": `Delete ${c.title}`,
       onclick: (e) => { e.stopPropagation(); deleteChat(c); },
     }, icon("trash")),
-    h("div", { class: "title" }, c.title),
+    h("div", { class: "title" }, unreadDot(c, key), c.title),
     h("div", { class: "when" },
       agents.length > 1 ? `${c.agent} · ` : null,
       c.running ? h("span", { class: "busy" }, "working · ") : null,
@@ -304,7 +313,7 @@ function olderFold(old, host) {
 }
 
 function chatKey(chats) {
-  return chats.map((c) => [c.id, c.title, c.agent, c.running, c.tasks.length, ago(c.updated_at)]);
+  return chats.map((c) => [c.id, c.title, c.agent, c.running, c.tasks.length, c.unread, ago(c.updated_at)]);
 }
 
 const loadList = oneAtATime(async () => {
@@ -643,6 +652,19 @@ function drawStatus(chat) {
   document.getElementById("status").replaceChildren(...(draft ? [draft] : []), ...items);
 }
 
+// The open chat is read up to its last message while the reader can see it. A narrow screen
+// that shows the list cannot see the chat.
+const readSent = new Map();
+function markRead() {
+  if (!view || !view.messages.length || document.visibilityState !== "visible") return;
+  if (document.body.classList.contains("list") && matchMedia("(max-width: 700px)").matches) return;
+  const last = view.messages.at(-1).id;
+  if (last <= (readSent.get(view.id) || 0)) return;
+  readSent.set(view.id, last);
+  api(chatUrl(view.id, "/read"), { id: last }).catch(() => readSent.delete(view.id));
+}
+document.addEventListener("visibilitychange", markRead);
+
 function render({ opened, rebuild, added }) {
   const log = document.getElementById("log");
   const { chat } = view;
@@ -658,6 +680,7 @@ function render({ opened, rebuild, added }) {
   if (opened) statusKey = "";
   if (rebuild) drawMessages();
   else if (added.length) appendMessages(added);
+  markRead();
   drawStatus(chat);
   showDraft(view.draft);
   if (opened || atBottom || pinBottom) log.scrollTop = log.scrollHeight;
