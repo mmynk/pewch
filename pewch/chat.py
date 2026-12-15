@@ -107,10 +107,13 @@ class _Process:
 
 def _ours(pid: int, folder: Path) -> bool:
     """True when pid still leads the process group that runs from folder. A pid that the
-    system gave to another program fails this."""
+    system gave to another program fails this. Paths compare by their real path, so a folder
+    that moved behind a link at its old path keeps its process."""
     try:
         cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
-        return os.getpgid(pid) == pid and str(folder).encode() in cmdline
+        real = folder.resolve()
+        named = (Path(os.fsdecode(arg)).resolve() for arg in cmdline if arg.startswith(b"/"))
+        return os.getpgid(pid) == pid and real in named
     except (OSError, ProcessLookupError):
         return False
 

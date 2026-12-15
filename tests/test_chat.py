@@ -504,6 +504,22 @@ async def test_a_new_runner_attaches_to_claude_and_gets_the_answer(store, tmp_pa
     ]
 
 
+async def test_a_new_runner_keeps_claude_when_its_home_moved_behind_a_link(store, tmp_path):
+    first = ChatRunner(store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "old" / "run")
+    store.create_chat("c1")
+    await first.send("c1", "SLOWER")
+    await until(lambda: first.draft("c1"), "the first words")
+    await first.close()
+    (tmp_path / "old").rename(tmp_path / "new")
+    (tmp_path / "old").symlink_to(tmp_path / "new")
+    second = ChatRunner(store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "new" / "run")
+    assert await second.attach() == ["c1"]
+    assert second.running("c1")
+    await finish(second, "c1")
+    await second.close(keep=False)
+    assert roles(store, "c1")[-1] == ("assistant", "new 1: SLOWER")
+
+
 async def test_attach_reads_what_an_ended_claude_left_and_removes_its_folder(store, tmp_path):
     first = ChatRunner(store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run")
     store.create_chat("c1")
