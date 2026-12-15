@@ -635,8 +635,13 @@ function render({ opened, rebuild, added }) {
     : chat.session_started ? "" : "New session");
 }
 
+function showList(on) {
+  document.body.classList.toggle("list", on);
+}
+
 async function open(id) {
   current = id;
+  showList(false);
   pinBottom = true;
   forgetOtherChats();
   history.replaceState(null, "", `#${id}`);
@@ -852,6 +857,7 @@ async function startDraft(host) {
     localStorage.setItem(LAST_HOST, host);
   }
   current = null;
+  showList(false);
   suggested = [];
   document.getElementById("stop").hidden = true;
   history.replaceState(null, "", location.pathname);
@@ -860,6 +866,8 @@ async function startDraft(host) {
 }
 
 document.getElementById("new").addEventListener("click", () => startDraft());
+document.getElementById("back").addEventListener("click", () => showList(true));
+showList(!current);
 
 document.getElementById("composer").addEventListener("submit", async (e) => {
   e.preventDefault();

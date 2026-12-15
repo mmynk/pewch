@@ -117,9 +117,27 @@ main { display: flex; flex-direction: column; min-height: 0; position: relative;
 .actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; margin-top: 4px; }
 .actions button { border-radius: 10px; padding: 6px 14px; }
 .actions #state { flex: 1; font-size: 12px; }
+.back { display: none; }
+/* A narrow screen shows the chat list or one chat. The body has the list class while it
+   shows the list. */
 @media (max-width: 700px) {
-  .chat { grid-template-columns: 1fr; }
-  aside { border-right: 0; border-bottom: 1px solid var(--line); max-height: 30vh; }
+  body { height: 100dvh; }
+  header { gap: 8px; padding: 8px 12px; }
+  .tabs { margin-left: 0; }
+  .chat { grid-template-columns: minmax(0, 1fr); }
+  aside { border-right: 0; }
+  body.list main, body.list .where, body:not(.list) aside,
+  body:not(.list) header h1, body:not(.list) header .tabs { display: none; }
+  body:not(.list) .back { display: flex; align-items: center; gap: 2px; border: 0; background: none; padding: 6px 8px 6px 0; color: var(--accent); font-weight: 600; }
+  .back svg { width: 20px; height: 20px; }
+  .folder { max-width: 62vw; }
+  .cwd-form input { width: 48vw; }
+  .hint { padding: 24px 16px; }
+  .log { padding: 16px 12px 24px; }
+  .msg.user { max-width: 88%; }
+  .msg.assistant { padding: 12px 14px; }
+  .composer { padding: 8px 10px 10px; }
+  .composer textarea { font-size: 16px; }
 }
 .tasks { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 8px 0; background: var(--card); font-size: 13px; }
 .tasks-title { font-size: 12px; font-weight: 600; color: var(--mute); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; }

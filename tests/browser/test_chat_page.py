@@ -232,3 +232,21 @@ async def test_a_chat_quiet_for_a_week_folds_into_older_and_a_message_brings_it_
     await expect(page.locator(".msg.assistant")).to_have_text("new 1: hello")
     await expect(page.locator("#chats > li .title")).to_have_text(["last month", "this week"])
     await expect(page.locator("#older-here")).to_be_empty()
+
+
+async def test_a_phone_shows_the_list_or_one_chat_and_nothing_wider_than_the_screen(page, store):
+    store.create_chat("c1", title="first")
+    store.add_chat_message("c1", "assistant", "```\n" + "x" * 300 + "\n```")
+    await page.set_viewport_size({"width": 390, "height": 844})
+    await page.goto("/chat")
+    await expect(page.locator("aside")).to_be_visible()
+    await expect(page.locator("main")).to_be_hidden()
+    await page.click("#chats li")
+    await expect(page.locator(".msg.assistant")).to_be_visible()
+    await expect(page.locator("aside")).to_be_hidden()
+    assert await page.evaluate("document.documentElement.scrollWidth") == 390
+    await page.click("#back")
+    await expect(page.locator("main")).to_be_hidden()
+    await page.click("#new")
+    await expect(page.locator("#text")).to_be_visible()
+    await expect(page.locator("aside")).to_be_hidden()
