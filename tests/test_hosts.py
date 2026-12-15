@@ -89,3 +89,21 @@ async def test_the_page_hears_when_a_host_comes_and_goes(hub, tmp_path, monkeypa
         await wait_for(b'event: hosts\ndata: ["far"]\n\n')
     assert not other.exists()
     resp.close()
+
+
+async def test_a_named_host_without_a_connection_shows_and_answers_502(
+    aiohttp_client, store, tmp_path
+):
+    (tmp_path / "remotes").mkdir()
+    (tmp_path / "remotes" / "devbox").write_text("/home/me/.pewch/pewch.sock\n")
+    (tmp_path / "remotes" / "Bad.Name").write_text("/x.sock\n")
+    (tmp_path / "remotes" / "relative").write_text("x.sock\n")
+    (tmp_path / "hosts").mkdir(exist_ok=True)
+    hosts = Hosts(tmp_path / "hosts", "hub", tmp_path / "remotes")
+    app, chat = make_app(store, tmp_path, hosts=hosts)
+    client = await aiohttp_client(app)
+    assert (await (await client.get("/api/hosts")).json())["hosts"] == ["devbox"]
+    assert hosts.states() == [("devbox", False)]
+    reply = await client.get("/h/devbox/api/chats")
+    assert (reply.status, await reply.text()) == (502, "no ssh connection to devbox yet")
+    await chat.close(keep=False)

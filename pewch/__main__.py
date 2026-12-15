@@ -8,6 +8,7 @@ reach it. TCP on 127.0.0.1 is opt-in with --port: any local account can reach th
 from __future__ import annotations
 
 import argparse
+import asyncio
 import logging
 import os
 import shlex
@@ -22,12 +23,14 @@ from aiohttp import web
 from .chat import ChatRunner
 from .claude import Claude
 from .codex import Codex
+from .connections import Connections
 from .hosts import Hosts, listening
 from .markup import set_text_links
 from .mcp import Tools
 from .model import set_id_links, set_review_ids
 from .plugins import load, packages
 from .reload import supervise
+from .remote import add, list_hosts, remove
 from .reviews import Reviews
 from .service import install, uninstall, unit_folder
 from .sessions import Sessions
@@ -86,7 +89,10 @@ def parse_args(argv: list[str], home: Path) -> argparse.Namespace:
         prog="pewch",
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="To run the server as a systemd user service: pewch service install [OPTIONS]",
+        epilog=(
+            "Also: pewch service install [OPTIONS] runs the server as a systemd user service;\n"
+            "pewch hosts add NAME sets up pewch on an ssh host and connects this hub to it."
+        ),
     )
     parser.add_argument(
         "--socket",
@@ -180,12 +186,35 @@ def service_main(argv: list[str], home: Path) -> None:
         print(note)
 
 
+def hosts_main(argv: list[str], home: Path) -> None:
+    parser = argparse.ArgumentParser(
+        prog="pewch hosts", description="Set up pewch on other hosts, and connect this hub to them."
+    )
+    actions = parser.add_subparsers(dest="action", required=True)
+    actions.add_parser("add", help="install pewch on an ssh host and connect to it").add_argument(
+        "name", help="the host's name in ~/.ssh/config"
+    )
+    actions.add_parser("remove", help="stop connecting to a host").add_argument("name")
+    actions.add_parser("list", help="the hosts and whether each is connected")
+    args = parser.parse_args(argv)
+    remotes = home / "remotes"
+    if args.action == "add":
+        add(args.name, remotes, Path(__file__).resolve().parents[1])
+    elif args.action == "remove":
+        remove(args.name, remotes)
+    else:
+        list_hosts(remotes, parse_args([], home).hosts)
+
+
 def main() -> None:
     home = pewch_home()
     home.mkdir(parents=True, exist_ok=True)
     os.chmod(home, 0o700)
     if sys.argv[1:2] == ["service"]:
         service_main(sys.argv[2:], home)
+        return
+    if sys.argv[1:2] == ["hosts"]:
+        hosts_main(sys.argv[2:], home)
         return
     args = parse_args(sys.argv[1:], home)
     plugin_packages = packages(home / "plugins")
@@ -211,7 +240,8 @@ def main() -> None:
     chat = ChatRunner(store, harnesses, args.chat_cwd, run_dir, live_elsewhere=sessions.is_live)
     uploads = Uploads(args.db.parent / "uploads")
     os.umask(0o077)
-    hosts = Hosts(args.hosts, args.name)
+    hosts = Hosts(args.hosts, args.name, home / "remotes")
+    connections = Connections(home / "remotes", args.hosts)
     app = create_app(store, plugins, syncer, chat, sessions, uploads, hosts)
 
     async def lifecycle(app: web.Application):
@@ -219,7 +249,10 @@ def main() -> None:
         if attached:
             logging.info("attached to %d running chats", len(attached))
         syncer.start()
+        keeper = asyncio.create_task(connections.run())
         yield
+        keeper.cancel()
+        await asyncio.gather(keeper, return_exceptions=True)
         await chat.close()
         await syncer.stop()
         await client.close()

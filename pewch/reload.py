@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ctypes
 import logging
 import signal
 import subprocess
@@ -11,12 +10,13 @@ import time
 from collections.abc import Sequence
 from pathlib import Path
 
+from .process import die_with_parent
+
 log = logging.getLogger(__name__)
 
 PACKAGE = Path(__file__).parent
 WATCHED = frozenset({".py", ".js", ".css", ".html"})
 STOP_GRACE_S = 10.0
-PR_SET_PDEATHSIG = 1
 
 
 def snapshot(root: Path = PACKAGE) -> dict[str, int]:
@@ -78,11 +78,7 @@ def supervise(child_args: Sequence[str], extra: Sequence[Path] = (), poll_s: flo
 
 
 def _spawn(argv: list[str]) -> subprocess.Popen[bytes]:
-    """The kernel stops the server when the supervisor dies, so no old server keeps the socket."""
-
-    def die_with_parent() -> None:
-        ctypes.CDLL(None).prctl(PR_SET_PDEATHSIG, signal.SIGTERM)
-
+    """The server dies with the supervisor, so no old server keeps the socket."""
     return subprocess.Popen(argv, preexec_fn=die_with_parent)
 
 

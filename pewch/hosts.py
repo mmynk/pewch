@@ -1,6 +1,7 @@
-"""The pewch servers on other hosts. Each host forwards its own pewch socket over ssh into a private
-folder here, as `<name>.sock`, so this server needs no list of hosts and opens no port. A request
-to `/h/<name>/api/...` goes on to that host's `/api/...`."""
+"""The pewch servers on other hosts. A host's pewch socket arrives over ssh in a private folder
+here, as `<name>.sock`, so this server opens no port. Either the hub keeps the ssh connection to
+each host in its remotes folder, or a host forwards its own socket here. A request to
+`/h/<name>/api/...` goes on to that host's `/api/...`."""
 
 from __future__ import annotations
 
@@ -35,12 +36,28 @@ def listening(path: Path) -> bool:
     return True
 
 
+def read_remotes(folder: Path | None) -> dict[str, str]:
+    """Each file in the remotes folder names a host, and holds the path of the pewch socket
+    there. A file with any other name or content is skipped."""
+    if folder is None or not folder.is_dir():
+        return {}
+    remotes = {}
+    for path in sorted(folder.iterdir()):
+        if not NAME.fullmatch(path.name) or not path.is_file():
+            continue
+        remote = path.read_text(encoding="utf-8").strip()
+        if remote.startswith("/") and not any(c.isspace() for c in remote):
+            remotes[path.name] = remote
+    return remotes
+
+
 class Hosts:
-    def __init__(self, folder: Path | None, name: str):
+    def __init__(self, folder: Path | None, name: str, remotes: Path | None = None):
         """With no folder, this server knows no other host."""
         self.folder = folder
         self.name = name
-        self._known: list[str] = []
+        self.remotes = remotes
+        self._known: list[tuple[str, bool]] = []
         self._listeners: list[Callable[[list[str]], None]] = []
         if folder is not None:
             folder.mkdir(parents=True, exist_ok=True)
@@ -53,10 +70,20 @@ class Hosts:
         return path if path.is_socket() else None
 
     def names(self) -> list[str]:
-        """The hosts whose ssh forward is up. A socket that its ssh session left behind would
-        make the next forward of that host fail, so it is removed."""
+        """The hosts in the remotes folder, and the other hosts whose ssh forward is up."""
+        return sorted({name for name, _ in self.states()})
+
+    def states(self) -> list[tuple[str, bool]]:
+        """Each host with whether its socket is up. A socket that its ssh session left behind
+        would make the next forward of that host fail, so it is removed."""
         if self.folder is None:
             return []
+        up = self._up()
+        down = set(read_remotes(self.remotes)) - set(up)
+        return sorted([(name, True) for name in up] + [(name, False) for name in down])
+
+    def _up(self) -> list[str]:
+        assert self.folder is not None
         names = []
         for path in sorted(self.folder.glob("*.sock")):
             if not NAME.fullmatch(path.stem) or not path.is_socket():
@@ -74,15 +101,18 @@ class Hosts:
     async def watch(self) -> None:
         """Runs until cancelled. Tells each listener when a host comes or goes."""
         while True:
-            names = await asyncio.to_thread(self.names)
-            if names != self._known:
-                self._known = names
+            states = await asyncio.to_thread(self.states)
+            if states != self._known:
+                self._known = states
+                names = sorted({name for name, _ in states})
                 for listener in self._listeners:
                     listener(names)
             await asyncio.sleep(SCAN_S)
 
     async def forward(self, request: web.Request, name: str) -> web.StreamResponse:
         path = self._socket(name)
+        if path is None and name in read_remotes(self.remotes):
+            raise web.HTTPBadGateway(text=f"no ssh connection to {name} yet")
         if path is None:
             raise web.HTTPNotFound(text=f"no host {name}")
         # The router decodes %2e before it matches, and the host resolves the dots after.
