@@ -7,6 +7,7 @@ import base64
 import binascii
 import contextlib
 import json
+import logging
 import os
 import uuid
 from collections.abc import Sequence
@@ -89,6 +90,24 @@ class Hub:
 
 def _hostname(value: str) -> str:
     return (urlsplit(f"//{value}").hostname or "").lower()
+
+
+log = logging.getLogger(__name__)
+
+
+@web.middleware
+async def plain_errors(request: web.Request, handler: Any) -> web.StreamResponse:
+    """A fault in a handler answers 500 with the exception in one line, so the page can show
+    the cause. The trace goes to the log."""
+    try:
+        return await handler(request)
+    except web.HTTPException:
+        raise
+    except Exception as err:
+        log.exception("%s %s failed", request.method, request.path)
+        raise web.HTTPInternalServerError(
+            text=f"pewch failed: {type(err).__name__}: {err}. The trace is in pewch.log."
+        ) from err
 
 
 @web.middleware
@@ -627,7 +646,7 @@ def create_app(
     hosts: Hosts | None = None,
     origins: Sequence[str] = (),
 ) -> web.Application:
-    app = web.Application(middlewares=[local_only], client_max_size=MAX_BODY)
+    app = web.Application(middlewares=[local_only, plain_errors], client_max_size=MAX_BODY)
     app[ORIGINS] = frozenset(origins)
     app.on_response_prepare.append(no_cache_static)
     hub = Hub()

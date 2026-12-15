@@ -565,3 +565,21 @@ async def test_the_folder_box_suggests_the_folders_that_complete_the_path(
     assert await suggest("relative/pa") == []
     monkeypatch.setenv("HOME", str(tmp_path))
     assert await suggest("~/pick/b") == ["~/pick/beta/"]
+
+
+async def test_a_fault_answers_500_with_the_cause_in_one_line(aiohttp_client, store, tmp_path):
+    app, chat = make_app(store, tmp_path)
+
+    async def broken(request):
+        raise AttributeError("module 'os' has no attribute 'pidfd_open'")
+
+    app.router.add_get("/api/broken", broken)
+    client = await aiohttp_client(app)
+    response = await client.get("/api/broken")
+    assert response.status == 500
+    assert await response.text() == (
+        "pewch failed: AttributeError: module 'os' has no attribute 'pidfd_open'."
+        " The trace is in pewch.log."
+    )
+    assert (await client.get("/api/nothing-here")).status == 404
+    await chat.close(keep=False)
