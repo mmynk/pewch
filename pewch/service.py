@@ -51,6 +51,27 @@ def unit_text(server_args: Sequence[str], path: str, home: str = "") -> str:
     )
 
 
+def _unit_path(unit: Path) -> str:
+    """The PATH that an installed unit gives the server, or "" when there is no unit."""
+    try:
+        lines = unit.read_text().splitlines()
+    except OSError:
+        return ""
+    for line in lines:
+        if line.startswith('Environment="PATH=') and line.endswith('"'):
+            value = line[len('Environment="PATH=') : -1]
+            return value.replace("$$", "$").replace("%%", "%")
+    return ""
+
+
+def merged_path(new: str, old: str) -> str:
+    """The new PATH, then each entry of the old one that the new one lacks. An install from a
+    shell with a shorter PATH, such as one over ssh, so keeps what the user's terminal gave."""
+    entries = [e for e in new.split(":") if e]
+    entries += [e for e in old.split(":") if e and e not in entries]
+    return ":".join(dict.fromkeys(entries))
+
+
 def _check(result: subprocess.CompletedProcess[str], what: str) -> None:
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()
@@ -65,9 +86,8 @@ def install(
     if running_elsewhere and not active:
         raise SystemExit("a pewch server already runs outside the service; stop it first")
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / NAME).write_text(
-        unit_text(server_args, os.environ.get("PATH", ""), os.environ.get("PEWCH_HOME", ""))
-    )
+    path = merged_path(os.environ.get("PATH", ""), _unit_path(folder / NAME))
+    (folder / NAME).write_text(unit_text(server_args, path, os.environ.get("PEWCH_HOME", "")))
     _check(run(["systemctl", "--user", "daemon-reload"]), "systemctl daemon-reload")
     _check(run(["systemctl", "--user", "enable", NAME]), "systemctl enable")
     verb = "restart" if active else "start"

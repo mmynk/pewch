@@ -109,3 +109,20 @@ def test_uninstall_stops_and_removes_the_unit(tmp_path):
         "systemctl --user daemon-reload",
     ]
     assert not (tmp_path / "pewch.service").exists()
+
+
+def test_a_new_install_keeps_the_path_entries_of_the_old_unit(tmp_path):
+    (tmp_path / service.NAME).write_text(
+        service.unit_text([], "/home/me/.cargo/bin:/usr/bin:/opt/$x")
+    )
+    service.install([], tmp_path, running_elsewhere=False, run=Systemd(active=True))
+    text = (tmp_path / service.NAME).read_text()
+    assert (
+        'Environment="PATH=/home/me/.local/bin:/usr/bin:/home/me/.cargo/bin:/opt/$$x"\n' in text
+    )
+
+
+def test_a_first_install_takes_the_path_of_its_shell(tmp_path):
+    service.install([], tmp_path, running_elsewhere=False, run=Systemd())
+    text = (tmp_path / service.NAME).read_text()
+    assert 'Environment="PATH=/home/me/.local/bin:/usr/bin"\n' in text
