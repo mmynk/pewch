@@ -23,7 +23,8 @@ from aiohttp import web
 from .agents.claude import Claude
 from .agents.codex import Codex
 from .agents.sessions import Sessions
-from .chat import ChatRunner
+from .chat.runner import ChatRunner
+from .chat.uploads import Uploads
 from .connections import Connections
 from .hosts import Hosts, listening
 from .markup import set_text_links
@@ -36,7 +37,6 @@ from .store import Store
 from .sync import Syncer
 from .system.reload import supervise
 from .system.service import install, uninstall, unit_folder
-from .uploads import Uploads
 from .web import create_app
 
 HOST = "127.0.0.1"

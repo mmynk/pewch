@@ -449,7 +449,7 @@ async def test_an_upload_needs_base64_and_a_size_limit(client, monkeypatch):
         f"/api/chats/{chat_id}/files", json={"name": "a", "data": "not base64!"}
     )
     assert resp.status == 400
-    monkeypatch.setattr("pewch.uploads.MAX_BYTES", 3)
+    monkeypatch.setattr("pewch.chat.uploads.MAX_BYTES", 3)
     resp = await _attach(client, chat_id, "a", b"four")
     assert (resp.status, await resp.text()) == (400, "a file can have at most 0 MB")
     assert (await _attach(client, "nope", "a", b"a")).status == 404

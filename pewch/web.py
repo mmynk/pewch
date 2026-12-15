@@ -18,17 +18,17 @@ from urllib.parse import quote, urlsplit
 from aiohttp import web
 
 from .agents.sessions import LiveListError, Sessions, history, title
-from .chat import LIVE_ELSEWHERE, ChatError, ChatRunner
+from .chat.message_parts import user_parts
+from .chat.runner import LIVE_ELSEWHERE, ChatError, ChatRunner
+from .chat.uploads import MAX_BYTES, UploadError, Uploads, with_files
 from .docs import MARKDOWN, Doc, DocIndex, is_public, render_markdown
 from .hosts import Hosts
 from .markup import safe_html
-from .message_parts import user_parts
 from .model import LINK_KINDS, PRIORITIES, STATUSES, InvalidTask, link_kinds, parse_task
 from .plugins import Plugin
 from .reviews import Reviews
 from .store import Store
 from .sync import Syncer
-from .uploads import MAX_BYTES, UploadError, Uploads, with_files
 from .view import task_rows
 
 STATIC = Path(__file__).parent / "static"

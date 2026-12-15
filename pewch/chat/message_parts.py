@@ -14,7 +14,7 @@ import re
 import textwrap
 from typing import Any
 
-from .markup import safe_html
+from ..markup import safe_html
 from .uploads import ATTACHED
 
 Part = dict[str, Any]

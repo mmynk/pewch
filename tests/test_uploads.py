@@ -1,6 +1,6 @@
 import pytest
 
-from pewch.uploads import UploadError, Uploads, safe_name, with_files
+from pewch.chat.uploads import UploadError, Uploads, safe_name, with_files
 
 
 @pytest.mark.parametrize(

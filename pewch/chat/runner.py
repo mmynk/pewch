@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .agents.harness import (
+from ..agents.harness import (
     Answer,
     Busy,
     Delta,
@@ -41,8 +41,8 @@ from .agents.harness import (
     Tool,
     TurnEnded,
 )
-from .store import Store
-from .system.process import pidfd_open
+from ..store import Store
+from ..system.process import pidfd_open
 
 log = logging.getLogger(__name__)
 

@@ -6,7 +6,7 @@ from support import FAKE_CODEX
 from pewch.agents import codex
 from pewch.agents.codex import Codex, parse, tool_line
 from pewch.agents.harness import Notice, TurnEnded
-from pewch.chat import ChatRunner
+from pewch.chat.runner import ChatRunner
 
 
 @pytest.fixture

@@ -7,11 +7,11 @@ from pathlib import Path
 from pewch.agents.claude import Claude
 from pewch.agents.codex import Codex
 from pewch.agents.sessions import Sessions
-from pewch.chat import ChatRunner
+from pewch.chat.runner import ChatRunner
+from pewch.chat.uploads import Uploads
 from pewch.plugins import Plugin
 from pewch.reviews import Reviews, ReviewState
 from pewch.sync import Syncer
-from pewch.uploads import Uploads
 from pewch.web import create_app
 
 FAKE_CLAUDE = [sys.executable, "-I", str(Path(__file__).with_name("fake_claude.py"))]
