@@ -1,7 +1,7 @@
 import re
 from datetime import UTC, datetime, timedelta
 
-from playwright.async_api import expect
+from playwright.async_api import async_playwright, expect
 
 LOG = "#log"
 
@@ -357,3 +357,22 @@ async def test_stop_warns_only_about_background_agents(page):
         " reply. Stop?"
     )
     assert "the 2 background agents" in await page.evaluate(ask, [{"kind": "Agent"}] * 2)
+
+
+async def test_enter_on_a_touch_screen_adds_a_line_and_send_sends(site, store):
+    async with async_playwright() as p:
+        browser = await p.chromium.launch()
+        context = await browser.new_context(
+            base_url=site, viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True
+        )
+        page = await context.new_page()
+        await page.goto("/chat")
+        await page.click("#new")
+        await page.type("#text", "one")
+        await page.press("#text", "Enter")
+        await page.type("#text", "two")
+        await expect(page.locator("#text")).to_have_value("one\ntwo")
+        assert store.chats() == []
+        await page.click("#send")
+        await expect(page.locator(".msg.assistant")).to_have_text("new 1: one\ntwo")
+        await browser.close()

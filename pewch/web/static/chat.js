@@ -983,9 +983,14 @@ function recallStep(box, step) {
   return true;
 }
 
+// On a touch screen, Enter adds a line and the Send button sends.
+function onTouch() {
+  return matchMedia("(pointer: coarse)").matches;
+}
+
 document.getElementById("text").addEventListener("keydown", (e) => {
   const box = e.target;
-  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !onTouch()) {
     e.preventDefault();
     document.getElementById("composer").requestSubmit();
   } else if (e.key === "Escape" && document.getElementById("stop").hidden === false) {
