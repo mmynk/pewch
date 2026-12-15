@@ -346,3 +346,14 @@ async def test_long_words_tool_runs_and_tables_stay_inside_a_phone_screen(page, 
         "[...document.querySelectorAll('.log')].map((l) => l.scrollWidth - l.clientWidth)"
     )
     assert widths == [0]
+
+
+async def test_stop_warns_only_about_background_agents(page):
+    await page.goto("/chat")
+    ask = "(tasks) => stopQuestion(tasks)"
+    assert await page.evaluate(ask, [{"kind": "Shell"}]) == ""
+    assert await page.evaluate(ask, [{"kind": "Agent"}, {"kind": "Shell"}]) == (
+        "Stop also ends the background agent of this chat. Claude Code cannot stop only this"
+        " reply. Stop?"
+    )
+    assert "the 2 background agents" in await page.evaluate(ask, [{"kind": "Agent"}] * 2)
