@@ -21,6 +21,8 @@ aside .small { font-size: 12px; margin: 0 0 6px; }
 .chats li, #sessions li { padding: 8px 10px; border-radius: 6px; margin-bottom: 2px; }
 .chats li { cursor: pointer; position: relative; }
 .far-error { margin: 0 0 6px; }
+.older > summary { padding: 4px 10px; font-size: 12px; color: var(--mute); cursor: pointer; }
+.older > summary:hover { color: var(--ink); }
 .chats li .del { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--mute); cursor: pointer; opacity: 0; transition: opacity .15s; }
 .chats li:hover .del, .chats li .del:focus-visible { opacity: 1; }
 @media (hover: none) { .chats li .del { opacity: .6; } }

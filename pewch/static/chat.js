@@ -243,6 +243,29 @@ function chatItem(c, host) {
       ago(c.updated_at)));
 }
 
+// A chat with no message for a week folds into "Older", unless it still works. A new message
+// brings it back, because the list orders chats by their last message.
+const OLDER_MS = 7 * 24 * 3600 * 1000;
+const openOlder = new Set(); // the hosts whose "Older" fold the reader opened
+
+function isRecent(c) {
+  return c.running || c.tasks.length > 0 || Date.now() - Date.parse(c.updated_at) < OLDER_MS;
+}
+
+function olderFold(old, host) {
+  if (!old.length) return [];
+  const holdsCurrent = old.some((c) => (host ? `${host}/${c.id}` : c.id) === current);
+  const fold = h("details", { class: "older" },
+    h("summary", {}, `Older (${old.length})`),
+    h("ol", { class: "chats" }, ...old.map((c) => chatItem(c, host))));
+  fold.open = holdsCurrent || openOlder.has(host);
+  fold.addEventListener("toggle", () => {
+    if (fold.open) openOlder.add(host);
+    else openOlder.delete(host);
+  });
+  return [fold];
+}
+
 function chatKey(chats) {
   return chats.map((c) => [c.id, c.title, c.agent, c.running, c.tasks.length, ago(c.updated_at)]);
 }
@@ -264,11 +287,15 @@ const loadList = oneAtATime(async () => {
   setText(document.getElementById("here"), hostName ? `Chats on ${hostName}` : "Chats here");
   drawAddButton(document.getElementById("new-here"), "", hostName || "this host");
   document.getElementById("new-here").hidden = !farHosts.length;
-  document.getElementById("chats").replaceChildren(...body.chats.map((c) => chatItem(c, "")));
+  const recent = body.chats.filter(isRecent);
+  document.getElementById("chats").replaceChildren(...recent.map((c) => chatItem(c, "")));
+  document.getElementById("older-here").replaceChildren(
+    ...olderFold(body.chats.filter((c) => !isRecent(c)), ""));
   document.getElementById("far").replaceChildren(...far.map((f) => h("section", { class: "host" },
     h("h2", {}, h("span", {}, `Chats on ${f.name}`), drawAddButton(h("button"), f.name, f.name)),
     f.error ? h("p", { class: "far-error mute small" }, `Cannot reach ${f.name}: ${f.error}`)
-      : h("ol", { class: "chats" }, ...f.chats.map((c) => chatItem(c, f.name))))));
+      : [h("ol", { class: "chats" }, ...f.chats.filter(isRecent).map((c) => chatItem(c, f.name))),
+        ...olderFold(f.chats.filter((c) => !isRecent(c)), f.name)])));
 });
 
 // Each "html" value comes from the server's Markdown renderer, which escapes raw HTML.

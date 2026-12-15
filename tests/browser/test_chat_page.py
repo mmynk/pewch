@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+
 from playwright.async_api import expect
 
 LOG = "#log"
@@ -211,3 +213,22 @@ async def test_the_folder_box_completes_a_path_with_tab(page, tmp_path):
     options = page.locator("#workspaces option")
     await expect(options.nth(0)).to_have_attribute("value", f"{tmp_path}/work/tracker-one/")
     await expect(options.nth(1)).to_have_attribute("value", f"{tmp_path}/work/tracker-two/")
+
+
+async def test_a_chat_quiet_for_a_week_folds_into_older_and_a_message_brings_it_back(page, store):
+    store.create_chat("c1", title="this week")
+    store.create_chat("c2", title="last month")
+    month_ago = (datetime.now(UTC) - timedelta(days=30)).isoformat(timespec="seconds")
+    hour_ago = (datetime.now(UTC) - timedelta(hours=1)).isoformat(timespec="seconds")
+    store._db.execute("UPDATE chats SET updated_at = ? WHERE id = 'c2'", (month_ago,))
+    store._db.execute("UPDATE chats SET updated_at = ? WHERE id = 'c1'", (hour_ago,))
+    await page.goto("/chat")
+    await expect(page.locator("#chats > li .title")).to_have_text(["this week"])
+    await expect(page.locator("#older-here summary")).to_have_text("Older (1)")
+    await expect(page.locator("#older-here li .title")).to_be_hidden()
+    await page.click("#older-here summary")
+    await page.click("#older-here li")
+    await send(page, "hello")
+    await expect(page.locator(".msg.assistant")).to_have_text("new 1: hello")
+    await expect(page.locator("#chats > li .title")).to_have_text(["last month", "this week"])
+    await expect(page.locator("#older-here")).to_be_empty()
