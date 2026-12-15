@@ -9,6 +9,7 @@ from yarl import URL
 from pewch import hosts
 from pewch.hosts import Hosts
 from pewch.store import Store
+from pewch.web import HOSTS
 
 
 @pytest.fixture
@@ -57,6 +58,15 @@ async def test_the_event_stream_of_a_host_comes_through_live(hub, far):
         line = await resp.content.readuntil(b"\n\n")
     assert line == f"event: version\ndata: {far.version}\n\n".encode()
     resp.close()
+
+
+async def test_closing_the_hosts_ends_a_stream_that_waits_on_a_host(hub, far):
+    resp = await hub.get("/h/far/api/events")
+    async with asyncio.timeout(5):
+        await resp.content.readuntil(b"\n\n")
+    hub.server.app[HOSTS].close()
+    async with asyncio.timeout(2):
+        assert await resp.content.read() in (b"", b"event: version\ndata: 0\n\n")
 
 
 async def test_a_host_whose_forward_ended_goes_away(hub, tmp_path):

@@ -59,6 +59,7 @@ class Hosts:
         self.remotes = remotes
         self._known: list[tuple[str, bool]] = []
         self._listeners: list[Callable[[list[str]], None]] = []
+        self._open: set[aiohttp.ClientResponse] = set()
         if folder is not None:
             folder.mkdir(parents=True, exist_ok=True)
             os.chmod(folder, 0o700)
@@ -136,14 +137,23 @@ class Hosts:
                     headers={k: v for k in RETURNED_HEADERS if (v := upstream.headers.get(k))},
                 )
                 await response.prepare(request)
+                self._open.add(upstream)
                 try:
                     async for chunk in upstream.content.iter_any():
                         await response.write(chunk)
                 except aiohttp.ClientError:
                     return response
+                finally:
+                    self._open.discard(upstream)
                 await response.write_eof()
                 return response
         except aiohttp.ClientConnectorError as err:
             raise web.HTTPBadGateway(text=f"host {name} does not answer") from err
         except aiohttp.ClientError as err:
             raise web.HTTPBadGateway(text=f"pewch on {name} does not answer") from err
+
+    def close(self) -> None:
+        """Ends every request that waits on a host, such as an event stream, so a shutdown
+        does not wait for them."""
+        for upstream in list(self._open):
+            upstream.close()

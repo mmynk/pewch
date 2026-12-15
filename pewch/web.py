@@ -601,6 +601,7 @@ async def no_cache_static(request: web.Request, response: web.StreamResponse) ->
 
 async def _close_streams(app: web.Application) -> None:
     app[HUB].close()
+    app[HOSTS].close()
 
 
 async def _watch_hosts(app: web.Application):
