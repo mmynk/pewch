@@ -4,6 +4,9 @@ body { height: 100vh; display: flex; flex-direction: column; }
 aside { border-right: 1px solid var(--line); background: var(--card); padding: 12px; overflow-y: auto; }
 aside button { width: 100%; }
 aside h2 { font-size: 12px; font-weight: 600; color: var(--mute); text-transform: uppercase; letter-spacing: .04em; margin: 18px 0 6px; display: flex; justify-content: space-between; align-items: center; }
+aside h2 button.add { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--mute); cursor: pointer; }
+aside h2 button.add:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+aside h2 button.add .ic, aside h2 button.add svg { width: 14px; height: 14px; display: grid; }
 aside h2 button.link { width: auto; border: 0; background: none; padding: 0; color: var(--mute); font-size: 12px; text-transform: none; letter-spacing: 0; cursor: pointer; text-decoration: underline; }
 aside summary { list-style: none; cursor: pointer; }
 aside summary::-webkit-details-marker { display: none; }

@@ -9,9 +9,12 @@ let folder = { cwd: "", fixed: false }; // the folder the header shows, and whet
 let recentFolders = { latest: "", fallback: "" };
 const LAST_FOLDER = "chat.folder";
 const LAST_AGENT = "chat.agent";
+const LAST_HOST = "chat.host";
 let agents = [];
 let hostName = "";
 let farHosts = [];
+let farInfo = new Map(); // each answering host's agents, recent folders and default folder
+let draftHost = localStorage.getItem(LAST_HOST) || "";
 let recentWorkspaces = [];
 let suggested = [];
 let suggestTimer = 0;
@@ -160,6 +163,26 @@ function chatUrl(key, rest = "") {
   return `${hostBase(key)}/api/chats/${where(key).id}${rest}`;
 }
 
+// A new chat starts on the host picked in the message box; "" is this host. A picked host
+// that is gone falls back to this one.
+function pickedHost() {
+  return farHosts.includes(draftHost) ? draftHost : "";
+}
+
+// The host of the open chat, or of the new chat when none is open.
+function activeHost() {
+  return current ? where(current).host : pickedHost();
+}
+
+function draftAgents() {
+  const host = pickedHost();
+  return host ? farInfo.get(host)?.agents || [] : agents;
+}
+
+function recentFor(host) {
+  return host ? farInfo.get(host)?.workspaces || [] : recentWorkspaces;
+}
+
 // Each other host has its own event stream, through the hub.
 const farStreams = new Map();
 
@@ -195,8 +218,14 @@ async function loadHosts() {
 
 function farChats() {
   return Promise.all(farHosts.map((name) => api(`/h/${name}/api/chats`).then(
-    (b) => ({ name, chats: b.chats }),
-    (err) => ({ name, error: err.message.split("\n")[0] || "no answer" }))));
+    (b) => {
+      farInfo.set(name, { agents: b.agents, workspaces: b.workspaces, cwd: b.cwd });
+      return { name, chats: b.chats };
+    },
+    (err) => {
+      farInfo.delete(name);
+      return { name, error: err.message.split("\n")[0] || "no answer" };
+    })));
 }
 
 function chatItem(c, host) {
@@ -223,18 +252,21 @@ const loadList = oneAtATime(async () => {
   trackTurns(body.chats);
   recentFolders = { latest: body.workspaces[0] || body.cwd, fallback: body.cwd };
   agents = body.agents;
+  drawHosts();
   drawAgents();
   if (!current) showFolder(nextFolder(), false);
-  const key = JSON.stringify([current, body.workspaces, agents, hostName, chatKey(body.chats),
+  const key = JSON.stringify([current, body.workspaces, agents, hostName, farHosts, chatKey(body.chats),
     far.map((f) => [f.name, f.error, f.chats && chatKey(f.chats)])]);
   if (key === listKey) return;
   listKey = key;
   recentWorkspaces = body.workspaces;
   drawFolderOptions();
   setText(document.getElementById("here"), hostName ? `Chats on ${hostName}` : "Chats here");
+  drawAddButton(document.getElementById("new-here"), "", hostName || "this host");
+  document.getElementById("new-here").hidden = !farHosts.length;
   document.getElementById("chats").replaceChildren(...body.chats.map((c) => chatItem(c, "")));
   document.getElementById("far").replaceChildren(...far.map((f) => h("section", { class: "host" },
-    h("h2", {}, `Chats on ${f.name}`),
+    h("h2", {}, h("span", {}, `Chats on ${f.name}`), drawAddButton(h("button"), f.name, f.name)),
     f.error ? h("p", { class: "far-error mute small" }, `Cannot reach ${f.name}: ${f.error}`)
       : h("ol", { class: "chats" }, ...f.chats.map((c) => chatItem(c, f.name))))));
 });
@@ -517,6 +549,7 @@ function render({ opened, rebuild, added }) {
   const { chat } = view;
   showFolder(chat.cwd, chat.session_started || Boolean(chat.fork_from), chat.agent);
   drawAgents();
+  drawHosts();
   if (!where(current).host) localStorage.setItem(LAST_FOLDER, chat.cwd);
   const atBottom = nearBottom(log);
   const top = log.scrollTop;
@@ -559,20 +592,57 @@ async function refresh() {
   }
 }
 
-// A new chat works in the folder of the chat that was open last.
+// A new chat here works in the folder of the chat that was open last. On another host it
+// works in that host's latest folder.
 function nextFolder() {
+  const host = pickedHost();
+  if (host) {
+    const info = farInfo.get(host);
+    return info ? info.workspaces[0] || info.cwd : "";
+  }
   return localStorage.getItem(LAST_FOLDER) || recentFolders.latest || recentFolders.fallback;
 }
+
+// The host picker shows only before the first message, and only when another host is known.
+function drawHosts() {
+  const select = document.getElementById("host");
+  select.hidden = Boolean(current) || !farHosts.length;
+  const names = ["", ...farHosts];
+  const labels = names.map((n) => n || hostName || "here");
+  if (select.dataset.names !== labels.join()) {
+    select.dataset.names = labels.join();
+    select.replaceChildren(...names.map((n, i) => h("option", { value: n }, labels[i])));
+  }
+  select.value = pickedHost();
+}
+
+function drawAddButton(button, host, label) {
+  Object.assign(button, { type: "button", className: "add", title: `New chat on ${label}` });
+  button.setAttribute("aria-label", `New chat on ${label}`);
+  button.replaceChildren(icon("plus"));
+  button.onclick = () => startDraft(host);
+  return button;
+}
+
+document.getElementById("host").addEventListener("change", (e) => {
+  draftHost = e.target.value;
+  localStorage.setItem(LAST_HOST, draftHost);
+  suggested = [];
+  drawAgents();
+  drawFolderOptions();
+  showFolder(nextFolder(), false);
+});
 
 // A chat keeps the agent that it started with, so the picker shows only before the first
 // message, and only when this host has more than one agent.
 function drawAgents() {
   const select = document.getElementById("agent");
-  select.hidden = Boolean(current) || agents.length < 2;
-  const names = agents.map((a) => a.name);
+  const list = draftAgents();
+  select.hidden = Boolean(current) || list.length < 2;
+  const names = list.map((a) => a.name);
   if (select.dataset.names !== names.join()) {
     select.dataset.names = names.join();
-    select.replaceChildren(...agents.map((a) => h("option", { value: a.name }, a.label)));
+    select.replaceChildren(...list.map((a) => h("option", { value: a.name }, a.label)));
   }
   const saved = localStorage.getItem(LAST_AGENT);
   if (names.includes(saved) && select.value !== saved) select.value = saved;
@@ -588,12 +658,19 @@ function newChatBody(cwd) {
   return { ...(cwd ? { cwd } : {}), ...(select.value ? { harness: select.value } : {}) };
 }
 
+// Returns the new chat's key, with its host for a chat on another host.
+async function createChat(cwd) {
+  const host = pickedHost();
+  const { id } = await api(`${host ? `/h/${host}` : ""}/api/chats`, newChatBody(cwd));
+  return host ? `${host}/${id}` : id;
+}
+
 // A refused folder is forgotten, so the next try uses the latest or the default folder.
 async function newChat(cwd = nextFolder()) {
   try {
-    return (await api("/api/chats", newChatBody(cwd))).id;
+    return await createChat(cwd);
   } catch (err) {
-    localStorage.removeItem(LAST_FOLDER);
+    if (!pickedHost()) localStorage.removeItem(LAST_FOLDER);
     throw err;
   }
 }
@@ -601,8 +678,9 @@ async function newChat(cwd = nextFolder()) {
 function showFolder(cwd, fixed, agent = "") {
   folder = { cwd, fixed };
   const button = document.getElementById("cwd");
-  setText(button, current ? `${agent} reads in ${cwd}` : `New chats read in ${cwd}`);
-  const picked = agents.find((a) => a.name === document.getElementById("agent").value);
+  const on = pickedHost() ? `on ${pickedHost()} ` : "";
+  setText(button, current ? `${agent} reads in ${cwd}` : `New chats ${on}read in ${cwd}`);
+  const picked = draftAgents().find((a) => a.name === document.getElementById("agent").value);
   document.getElementById("text").placeholder = `Message ${current ? agent : picked?.label || "Claude"}`;
   button.classList.toggle("fixed", fixed);
   button.title = fixed ? "A started session stays in the folder where it began" : "Change the folder";
@@ -627,7 +705,7 @@ document.getElementById("cwd-cancel").addEventListener("click", () => editFolder
 
 // The folder box suggests the folders that complete the typed path, then the recent folders.
 function drawFolderOptions() {
-  const values = [...new Set([...suggested, ...recentWorkspaces])];
+  const values = [...new Set([...suggested, ...recentFor(activeHost())])];
   document.getElementById("workspaces").replaceChildren(...values.map((w) => h("option", { value: w })));
 }
 
@@ -635,7 +713,8 @@ async function suggestFolders() {
   const input = document.getElementById("cwd-input");
   const typed = input.value;
   try {
-    const body = await api(`${hostBase(current)}/api/folders?prefix=${encodeURIComponent(typed)}`);
+    const base = activeHost() ? `/h/${activeHost()}` : "";
+    const body = await api(`${base}/api/folders?prefix=${encodeURIComponent(typed)}`);
     if (input.value !== typed) return;
     suggested = body.folders;
     drawFolderOptions();
@@ -674,8 +753,8 @@ document.getElementById("cwd-form").addEventListener("submit", async (e) => {
   const cwd = document.getElementById("cwd-input").value.trim();
   try {
     if (current) await api(chatUrl(current, "/cwd"), { cwd });
-    else current = (await api("/api/chats", newChatBody(cwd))).id;
-    localStorage.setItem(LAST_FOLDER, cwd);
+    else current = await createChat(cwd);
+    if (!where(current).host) localStorage.setItem(LAST_FOLDER, cwd);
     editFolder(false);
     showError("");
     await open(current);
@@ -705,14 +784,22 @@ async function deleteChat(c) {
   }
 }
 
-// The chat itself starts with its first message, in the agent picked by then.
-document.getElementById("new").addEventListener("click", async () => {
+// The chat itself starts with its first message, on the host and with the agent picked by
+// then. A plus next to a host's name picks that host.
+async function startDraft(host) {
+  if (host !== undefined) {
+    draftHost = host;
+    localStorage.setItem(LAST_HOST, host);
+  }
   current = null;
+  suggested = [];
   document.getElementById("stop").hidden = true;
   history.replaceState(null, "", location.pathname);
   await refresh();
   document.getElementById("text").focus();
-});
+}
+
+document.getElementById("new").addEventListener("click", () => startDraft());
 
 document.getElementById("composer").addEventListener("submit", async (e) => {
   e.preventDefault();

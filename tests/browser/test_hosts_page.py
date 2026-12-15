@@ -78,3 +78,30 @@ async def test_a_chat_on_another_host_opens_and_answers_live(page, store, far):
     )
     await page.reload()
     await expect(page.locator(".msg.assistant")).to_have_text("new 1: hello")
+
+
+async def test_a_new_chat_starts_on_the_host_picked_in_the_message_box(page, store, far):
+    await page.goto("/chat")
+    await expect(page.locator("#far h2")).to_have_text(["Chats on far"])
+    await page.click("#new")
+    await expect(page.locator("#host option")).to_have_text(["here", "far"])
+    await page.select_option("#host", "far")
+    await expect(page.locator("#cwd")).to_contain_text("New chats on far read in ")
+    await page.fill("#text", "hello")
+    await page.press("#text", "Enter")
+    await expect(page.locator(".msg.assistant")).to_have_text("new 1: hello")
+    [chat] = far.chats()
+    await expect(page).to_have_url(f"/chat#far/{chat['id']}")
+    await expect(page.locator("#host")).to_be_hidden()
+    assert store.chats() == []
+
+
+async def test_the_plus_next_to_a_host_starts_a_chat_there(page, store, far):
+    await page.goto("/chat")
+    await page.click("#far h2 button.add")
+    await expect(page.locator("#host")).to_have_value("far")
+    await page.click("#new-here")
+    await expect(page.locator("#host")).to_have_value("")
+    await page.reload()
+    await page.click("#new")
+    await expect(page.locator("#host")).to_have_value("")

@@ -47,6 +47,13 @@ async def test_a_long_chat_loads_older_pages_and_keeps_the_place(page, store):
     assert abs(moved - place) <= 1
 
 
+async def test_a_host_with_no_other_host_shows_no_host_picker(page):
+    await page.goto("/chat")
+    await expect(page.locator("#agent")).to_be_visible()
+    await expect(page.locator("#host")).to_be_hidden()
+    await expect(page.locator("#new-here")).to_be_hidden()
+
+
 async def test_a_new_chat_runs_the_picked_agent(page):
     await page.goto("/chat")
     await page.select_option("#agent", "codex")
