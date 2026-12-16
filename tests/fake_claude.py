@@ -225,6 +225,18 @@ threading.Thread(target=read_stdin, daemon=True).start()
 turn = 0
 while (message := inbox.get()) is not None:
     request = message.get("request") or {}
+    if request.get("subtype") == "generate_session_title":
+        title = (
+            "Named: " + request["description"][:20]
+            if "NONAME" not in request["description"]
+            else ""
+        )
+        reply_to = {
+            "subtype": "success",
+            "request_id": message["request_id"],
+            "response": {"title": title},
+        }
+        emit({"type": "control_response", "response": reply_to})
     if request.get("subtype") == "rewind_conversation":
         text = said.get(request["target_message_uuid"], "")
         rewound = bool(text) and "KEEP" not in text

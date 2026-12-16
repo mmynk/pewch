@@ -22,6 +22,7 @@ from .harness import (
     Rewound,
     Started,
     Tasks,
+    Titled,
     Tool,
     TurnEnded,
 )
@@ -100,6 +101,21 @@ def rewind_line(request_id: str, message_uuid: str) -> bytes:
     return (json.dumps(request) + "\n").encode()
 
 
+def title_line(request_id: str, description: str) -> bytes:
+    """Asks Claude to name the session. Claude also writes the name into its transcript, so
+    the terminal shows it too."""
+    request = {
+        "type": "control_request",
+        "request_id": request_id,
+        "request": {
+            "subtype": "generate_session_title",
+            "description": description,
+            "persist": True,
+        },
+    }
+    return (json.dumps(request) + "\n").encode()
+
+
 def interrupt_line(request_id: str) -> bytes:
     request = {
         "type": "control_request",
@@ -159,6 +175,8 @@ def parse(line: bytes) -> list[Event]:
     if kind == "control_response":
         response = event.get("response") or {}
         answer = response.get("response") or {}
+        if isinstance(answer.get("title"), str):
+            return [Titled(answer["title"])] if answer["title"].strip() else []
         return [
             Rewound(
                 str(response.get("request_id") or ""),
@@ -207,6 +225,9 @@ class Claude:
 
     def rewind(self, request_id: str, ref: str) -> bytes | None:
         return rewind_line(request_id, ref)
+
+    def title(self, request_id: str, description: str) -> bytes | None:
+        return title_line(request_id, description)
 
     def parse(self, line: bytes) -> list[Event]:
         return parse(line)

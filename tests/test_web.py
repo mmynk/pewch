@@ -204,8 +204,12 @@ async def test_chat_round_trip(client):
     assert "html" not in body["messages"][0]
     assert body["messages"][0]["parts"] == [{"kind": "text", "text": "hi", "html": "<p>hi</p>"}]
     assert body["draft"] == ""
-    listed = await (await client.get("/api/chats")).json()
-    assert [c["title"] for c in listed["chats"]] == ["hi"]
+    for _ in range(100):
+        listed = await (await client.get("/api/chats")).json()
+        if listed["chats"][0]["title"] != "hi":
+            break
+        await asyncio.sleep(0.05)
+    assert [c["title"] for c in listed["chats"]] == ["Named: hi"]
 
 
 async def test_chat_message_needs_text_and_a_known_chat(client):

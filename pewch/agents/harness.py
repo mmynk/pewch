@@ -83,6 +83,13 @@ class Rewound:
 
 
 @dataclass(frozen=True)
+class Titled:
+    """The agent named the session."""
+
+    title: str
+
+
+@dataclass(frozen=True)
 class TurnEnded:
     """Error is empty for a turn that ended well. Blocked holds one line per refused action."""
 
@@ -91,7 +98,18 @@ class TurnEnded:
 
 
 Event = (
-    Started | Busy | Tasks | Progress | Delta | Answer | Notice | Tool | Echo | Rewound | TurnEnded
+    Started
+    | Busy
+    | Tasks
+    | Progress
+    | Delta
+    | Answer
+    | Notice
+    | Tool
+    | Echo
+    | Rewound
+    | Titled
+    | TurnEnded
 )
 
 
@@ -118,6 +136,10 @@ class Harness(Protocol):
     def rewind(self, request_id: str, ref: str) -> bytes | None:
         """The request to forget the user message that ref names, and all after it. None when
         the agent cannot do that, so a stop never takes a message back."""
+
+    def title(self, request_id: str, description: str) -> bytes | None:
+        """The request to name the session from a description of it. None when the agent
+        cannot name a session, so the chat keeps the first line of its first message."""
 
     def parse(self, line: bytes) -> list[Event]: ...
 

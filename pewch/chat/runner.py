@@ -38,10 +38,11 @@ from ..agents.harness import (
     Rewound,
     Started,
     Tasks,
+    Titled,
     Tool,
     TurnEnded,
 )
-from ..store import Store
+from ..store import Store, first_line
 from ..system.process import pidfd_open
 
 log = logging.getLogger(__name__)
@@ -56,6 +57,7 @@ LAUNCH = 'd=$1; shift; "$@"; echo $? >"$d/exit"'
 """Runs Claude and records its exit code, which a runner that did not start it cannot read."""
 DRAFT_EVERY_S = 0.15
 STOP_GRACE_S = 10.0
+MAX_TITLE_PROMPT = 2000
 UNDO_WAIT_S = STOP_GRACE_S + 5
 EXIT_GRACE_S = 5.0
 DraftListener = Callable[[str, str], None]
@@ -152,6 +154,8 @@ class _Live:
     tasks: dict[str, dict[str, str]] = field(default_factory=dict)
     """Background tasks and agents that run now, by task id, as Claude last reported them."""
     scheduled: bool = False
+    named: bool = False
+    """The runner asked the agent to name the session, once per process."""
     """Claude scheduled a prompt. Claude holds it in memory, so it fires only while it runs."""
     reader: asyncio.Task[None] | None = None
     detached: bool = False
@@ -661,6 +665,8 @@ class ChatRunner:
                         live.last_user = (stored, ref)
             case Rewound():
                 self._rewound(chat_id, live, event)
+            case Titled(title):
+                self._store.set_chat_title(chat_id, first_line(title))
             case TurnEnded():
                 self._finish_turn(chat_id, live, event)
 
@@ -702,6 +708,8 @@ class ChatRunner:
             return
         live.busy, live.stopping = False, False
         self._store.set_chat_state(chat_id, "idle")
+        if not result.error:
+            self._ask_name(chat_id, live)
         self._arm_idle(live)
 
     def _rewind(self, live: _Live) -> bool:
@@ -720,6 +728,20 @@ class ChatRunner:
         live.rewind_id = f"rewind-{self._requests}"
         self._write(live, request)
         return True
+
+    def _ask_name(self, chat_id: str, live: _Live) -> None:
+        """A chat that still has the first line of its first message as its title asks the
+        agent for a name. A title that came from anywhere else stays."""
+        if live.named:
+            return
+        live.named = True
+        chat, first = self._store.chat(chat_id), self._store.first_user_text(chat_id)
+        if chat is None or not first or chat["title"] != first_line(first):
+            return
+        self._requests += 1
+        line = live.harness.title(f"title-{self._requests}", first[:MAX_TITLE_PROMPT])
+        if line:
+            self._write(live, line)
 
     def _rewound(self, chat_id: str, live: _Live, answer: Rewound) -> None:
         if not live.rewind_id or answer.request_id != live.rewind_id:

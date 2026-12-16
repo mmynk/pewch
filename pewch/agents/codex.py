@@ -154,6 +154,9 @@ class Codex:
     def rewind(self, request_id: str, ref: str) -> bytes | None:
         return command_line("rewind", id=request_id, turn=ref)
 
+    def title(self, request_id: str, description: str) -> bytes | None:
+        return None
+
     def parse(self, line: bytes) -> list[Event]:
         return parse(line)
 

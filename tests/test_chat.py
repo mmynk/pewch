@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import signal
 
@@ -77,7 +78,7 @@ async def test_one_process_answers_every_message_in_a_chat(runner, store):
         ("assistant", "new 2: again"),
     ]
     chat = store.chat("c1")
-    assert (chat["title"], chat["state"], chat["session_started"]) == ("hello", "idle", True)
+    assert (chat["title"], chat["state"], chat["session_started"]) == ("Named: hello", "idle", True)
 
 
 async def test_claude_reads_a_named_pipe_and_writes_a_file_not_pewch(runner, store, tmp_path):
@@ -706,3 +707,40 @@ async def test_a_process_that_the_runner_cannot_hold_is_killed(runner, store, mo
         return False
 
     await until(gone, "the end of the process group")
+
+
+async def test_the_agent_names_a_chat_after_its_first_turn(runner, store):
+    store.create_chat("c1")
+    await runner.send("c1", "fix the nightly export\nit failed twice")
+    await finish(runner, "c1")
+    await until(lambda: store.chat("c1")["title"] != "fix the nightly export", "the name")
+    assert store.chat("c1")["title"] == "Named: fix the nightly expo"
+    store.set_chat_title("c1", "my own name")
+    await runner.send("c1", "again")
+    await finish(runner, "c1")
+    await asyncio.sleep(0.3)
+    assert store.chat("c1")["title"] == "my own name"
+
+
+async def test_a_chat_with_a_title_from_elsewhere_keeps_it(runner, store):
+    store.create_chat("c1", title="Moved from the terminal")
+    await runner.send("c1", "hello")
+    await finish(runner, "c1")
+    await asyncio.sleep(0.3)
+    assert store.chat("c1")["title"] == "Moved from the terminal"
+
+
+async def test_an_empty_name_keeps_the_first_line(runner, store):
+    store.create_chat("c1")
+    await runner.send("c1", "NONAME please")
+    await finish(runner, "c1")
+    await asyncio.sleep(0.3)
+    assert store.chat("c1")["title"] == "NONAME please"
+
+
+def test_the_name_request_matches_the_stream_json_protocol():
+    assert json.loads(claude.title_line("title-1", "fix it")) == {
+        "type": "control_request",
+        "request_id": "title-1",
+        "request": {"subtype": "generate_session_title", "description": "fix it", "persist": True},
+    }

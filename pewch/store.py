@@ -81,6 +81,11 @@ CHAT_COLUMNS = (
 UNREAD_KINDS = {2: "problem", 1: "reply"}
 
 
+def first_line(text: str) -> str:
+    """The title that a chat takes from its first message until the agent names it."""
+    return text.strip().splitlines()[0][:80] if text.strip() else ""
+
+
 def now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
@@ -343,7 +348,7 @@ class Store:
                 "UPDATE chats SET updated_at = ?,"
                 " title = CASE WHEN title = '' AND ? = 'user' THEN ? ELSE title END"
                 " WHERE id = ?",
-                (at, role, text.strip().splitlines()[0][:80] if text.strip() else "", chat_id),
+                (at, role, first_line(text), chat_id),
             )
             self._bump()
         self._notify_if(True)
@@ -365,6 +370,23 @@ class Store:
         """Keeps the id that the agent gave the chat's session."""
         with self._transaction():
             self._db.execute("UPDATE chats SET session_id = ? WHERE id = ?", (session_id, chat_id))
+
+    def first_user_text(self, chat_id: str) -> str:
+        row = self._db.execute(
+            "SELECT text FROM chat_messages WHERE chat_id = ? AND role = 'user'"
+            " ORDER BY id LIMIT 1",
+            (chat_id,),
+        ).fetchone()
+        return row[0] if row else ""
+
+    def set_chat_title(self, chat_id: str, title: str) -> None:
+        with self._transaction():
+            changed = self._db.execute(
+                "UPDATE chats SET title = ? WHERE id = ? AND title != ?", (title, chat_id, title)
+            ).rowcount
+            if changed:
+                self._bump()
+        self._notify_if(changed)
 
     def archive_chat(self, chat_id: str, archived: bool) -> None:
         """An archived chat stays in the archive until a message comes after its last one."""
