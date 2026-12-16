@@ -90,6 +90,11 @@ def now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
+def now_fine() -> str:
+    """The sort time of a chat. Two chats in the same second still keep their order."""
+    return datetime.now(UTC).isoformat(timespec="microseconds")
+
+
 @dataclass(frozen=True)
 class StoredTask:
     task: Task
@@ -123,8 +128,15 @@ class Store:
                 "session_id": "TEXT",
                 "read_id": "INTEGER NOT NULL DEFAULT 0",
                 "archived_id": "INTEGER",
+                "asked_at": "TEXT",
             },
         )
+        if "asked_at" in added:
+            self._db.execute(
+                "UPDATE chats SET asked_at = COALESCE((SELECT MAX(at) FROM chat_messages m"
+                " WHERE m.chat_id = chats.id AND m.role = 'user' AND m.text NOT LIKE '<%'),"
+                " created_at)"
+            )
         if "read_id" in added:
             # Chats from before read state existed start read, so the list does not light up.
             self._db.execute(
@@ -248,9 +260,9 @@ class Store:
         at = now()
         with self._transaction():
             self._db.execute(
-                "INSERT INTO chats (id, title, session_started, created_at, updated_at, cwd,"
-                " fork_from, harness) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (chat_id, title, int(session_started), at, at, cwd, fork_from, harness),
+                "INSERT INTO chats (id, title, session_started, created_at, updated_at, asked_at,"
+                " cwd, fork_from, harness) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (chat_id, title, int(session_started), at, at, now_fine(), cwd, fork_from, harness),
             )
             self._bump()
         self._notify_if(True)
@@ -285,13 +297,20 @@ class Store:
             self._db.executemany(
                 "INSERT INTO chat_messages (chat_id, at, role, text) VALUES (?, ?, ?, ?)", rows
             )
-            self._db.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (now(), chat_id))
+            self._db.execute(
+                "UPDATE chats SET updated_at = ?, asked_at = ? WHERE id = ?",
+                (now(), now_fine(), chat_id),
+            )
             self._revise(chat_id)
             self._bump()
         self._notify_if(True)
 
     def chats(self) -> list[dict[str, Any]]:
-        rows = self._db.execute(f"SELECT {CHAT_COLUMNS} FROM chats ORDER BY updated_at DESC")
+        """Newest first by the last message from the person, so an agent at work does not move
+        its chat."""
+        rows = self._db.execute(
+            f"SELECT {CHAT_COLUMNS} FROM chats ORDER BY asked_at DESC, rowid DESC"
+        )
         return [_chat(row) for row in rows]
 
     def chat(self, chat_id: str) -> dict[str, Any] | None:
@@ -334,8 +353,11 @@ class Store:
         ).fetchone()
         return row is not None
 
-    def add_chat_message(self, chat_id: str, role: str, text: str) -> int:
-        """Returns the id of the new message."""
+    def add_chat_message(
+        self, chat_id: str, role: str, text: str, asked: bool | None = None
+    ) -> int:
+        """Returns the id of the new message. A user message comes from the person unless
+        asked is False, as for a task report that the agent shows in the user role."""
         if role not in CHAT_ROLES:
             raise ValueError(f"unknown chat role {role!r}")
         at = now()
@@ -346,9 +368,17 @@ class Store:
             ).lastrowid
             self._db.execute(
                 "UPDATE chats SET updated_at = ?,"
+                " asked_at = CASE WHEN ? THEN ? ELSE asked_at END,"
                 " title = CASE WHEN title = '' AND ? = 'user' THEN ? ELSE title END"
                 " WHERE id = ?",
-                (at, role, first_line(text), chat_id),
+                (
+                    at,
+                    role == "user" if asked is None else asked,
+                    now_fine(),
+                    role,
+                    first_line(text),
+                    chat_id,
+                ),
             )
             self._bump()
         self._notify_if(True)
@@ -409,6 +439,13 @@ class Store:
             if changed:
                 self._bump()
         self._notify_if(changed)
+
+    def mark_asked(self, chat_id: str) -> None:
+        """Moves the chat to the top of the list, for a message from the person that waits."""
+        with self._transaction():
+            self._db.execute("UPDATE chats SET asked_at = ? WHERE id = ?", (now_fine(), chat_id))
+            self._bump()
+        self._notify_if(True)
 
     def set_chat_state(self, chat_id: str, state: str, session_started: bool | None = None) -> None:
         with self._transaction():

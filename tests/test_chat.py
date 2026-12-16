@@ -237,6 +237,21 @@ async def test_a_held_message_can_be_taken_back(runner, store):
     assert "one" not in [t for _, t in roles(store, "c1")]
 
 
+async def test_a_held_message_moves_its_chat_when_sent_not_when_delivered(runner, store):
+    store.create_chat("c1")
+    store.create_chat("c2")
+    await runner.send("c1", "SLOWER")
+    await until(lambda: runner.draft("c1"), "the first words")
+    store.add_chat_message("c2", "user", "newer")
+    assert [c["id"] for c in store.chats()] == ["c2", "c1"]
+    await runner.send("c1", "one")
+    assert [c["id"] for c in store.chats()] == ["c1", "c2"]
+    store.add_chat_message("c2", "user", "newest")
+    await finish(runner, "c1")
+    assert ("user", "one") in roles(store, "c1")
+    assert [c["id"] for c in store.chats()] == ["c2", "c1"]
+
+
 async def test_a_delivered_message_cannot_be_taken_back(runner, store):
     store.create_chat("c1")
     await runner.send("c1", "WAIT")

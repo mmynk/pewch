@@ -317,6 +317,7 @@ class ChatRunner:
             if live.busy:
                 self._queue_ids += 1
                 live.held.append((f"q{self._queue_ids}", text))
+                self._store.mark_asked(chat_id)
                 self._notify_live(chat_id)
                 return
             live.unread.append(None)
@@ -653,13 +654,13 @@ class ChatRunner:
                 live.last_user = None
                 if external:
                     if text:
-                        self._store.add_chat_message(chat_id, "user", text)
+                        self._store.add_chat_message(chat_id, "user", text, asked=False)
                 elif live.unread:
                     unread = live.unread.popleft()
                     stored = (
                         live.sent_id
                         if unread is None
-                        else self._store.add_chat_message(chat_id, "user", unread)
+                        else self._store.add_chat_message(chat_id, "user", unread, asked=False)
                     )
                     if stored is not None and ref:
                         live.last_user = (stored, ref)
@@ -699,7 +700,7 @@ class ChatRunner:
         if stopped:
             for text in live.unread:
                 if text is not None:
-                    self._store.add_chat_message(chat_id, "user", text)
+                    self._store.add_chat_message(chat_id, "user", text, asked=False)
             live.unread.clear()
         else:
             self._deliver_held(chat_id, live)

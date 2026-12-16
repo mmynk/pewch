@@ -147,3 +147,45 @@ def test_a_message_after_the_archive_ends_it(store):
     assert [c["archived"] for c in store.chats()] == [True]
     store.archive_chat("c1", False)
     assert store.chat("c1")["archived"] is False
+
+
+def test_chats_sort_by_the_last_message_from_the_person(store):
+    store.create_chat("c1")
+    store.create_chat("c2")
+    store._db.execute("UPDATE chats SET asked_at = '2026-01-01T00:00:00+00:00' WHERE id = 'c1'")
+    assert [c["id"] for c in store.chats()] == ["c2", "c1"]
+    store.add_chat_message("c1", "assistant", "working on it")
+    store.add_chat_message("c1", "tool", "Bash ls")
+    store.add_chat_message("c1", "user", "<task-notification>done</task-notification>", asked=False)
+    assert [c["id"] for c in store.chats()] == ["c2", "c1"]
+    store.add_chat_message("c1", "user", "and one more thing")
+    assert [c["id"] for c in store.chats()] == ["c1", "c2"]
+
+
+def test_an_older_database_sorts_by_its_last_person_message(tmp_path):
+    path = tmp_path / "old.db"
+    db = sqlite3.connect(path)
+    db.execute(
+        "CREATE TABLE chats (id TEXT PRIMARY KEY, title TEXT NOT NULL, session_started INTEGER"
+        " NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'idle', created_at TEXT NOT NULL,"
+        " updated_at TEXT NOT NULL)"
+    )
+    db.execute(
+        "CREATE TABLE chat_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL,"
+        " at TEXT NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL)"
+    )
+    db.execute("INSERT INTO chats VALUES ('asked', 't', 1, 'idle', '2026-01-01', '2026-01-02')")
+    db.execute("INSERT INTO chats VALUES ('busy', 't', 1, 'idle', '2026-01-01', '2026-01-09')")
+    db.execute("INSERT INTO chats VALUES ('new', 't', 0, 'idle', '2026-01-03', '2026-01-03')")
+    rows = [
+        ("asked", "2026-01-05", "user", "hi"),
+        ("busy", "2026-01-02", "user", "start"),
+        ("busy", "2026-01-09", "user", "<task-notification>x</task-notification>"),
+        ("busy", "2026-01-09", "assistant", "done"),
+    ]
+    db.executemany("INSERT INTO chat_messages (chat_id, at, role, text) VALUES (?, ?, ?, ?)", rows)
+    db.commit()
+    db.close()
+    s = Store(path)
+    assert [c["id"] for c in s.chats()] == ["asked", "new", "busy"]
+    s.close()
