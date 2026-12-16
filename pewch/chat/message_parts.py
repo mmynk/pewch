@@ -22,7 +22,7 @@ Part = dict[str, Any]
 TAG = re.compile(
     r"<(?P<tag>command-name|command-message|command-args|local-command-stdout|"
     r"local-command-stderr|bash-input|bash-stdout|bash-stderr|teammate-message|"
-    r"cross-session-message|agent-message|task-notification|pasted_content)(?P<attrs>(?:\s+[\w-]+=\"[^\"]*\")*)\s*>"
+    r"cross-session-message|agent-message|task-notification|pasted_content|agent-prompt)(?P<attrs>(?:\s+[\w-]+=\"[^\"]*\")*)\s*>"
     r"(?P<body>.*?)</(?P=tag)>",
     re.DOTALL,
 )
@@ -108,6 +108,14 @@ def _task(body: str) -> Part:
     }
 
 
+def agent_prompt(text: str, source: str) -> str:
+    """Marks a prompt that the person did not type, such as a scheduled wake-up, so that it
+    does not show as their words. Text with a tag of its own keeps that tag."""
+    if not text.strip() or TAG.search(text):
+        return text
+    return f'<agent-prompt source="{re.sub(r"[^\w-]", "", source)}">\n{text}\n</agent-prompt>'
+
+
 @functools.lru_cache(maxsize=2048)
 def user_parts(text: str) -> list[Part]:
     """The result is shared between calls, so a caller must not change it."""
@@ -146,6 +154,16 @@ def user_parts(text: str) -> list[Part]:
             parts.append(_teammate(tag, attrs, body))
         elif tag == "task-notification":
             parts.append(_task(body))
+        elif tag == "agent-prompt":
+            body = body.strip()
+            parts.append(
+                {
+                    "kind": "prompt",
+                    "source": attrs.get("source", ""),
+                    "summary": body.split("\n", 1)[0][:120],
+                    "html": safe_html(body),
+                }
+            )
         elif tag == "pasted_content":
             parts.append({"kind": "pasted", "text": body.strip("\n")})
     if part := _text(text[at:]):

@@ -1,4 +1,4 @@
-from pewch.chat.message_parts import user_parts
+from pewch.chat.message_parts import agent_prompt, user_parts
 from pewch.markup import safe_html
 
 PEER = """Another Claude session sent a message:
@@ -164,3 +164,23 @@ def test_the_note_after_an_agent_report_is_left_out():
             "html": "<p>Answer with changes or go.</p>",
         }
     ]
+
+
+def test_a_prompt_that_the_person_did_not_type_becomes_a_card():
+    text = agent_prompt("Merge watch W6: read the pipeline.\nLog one line.", "scheduled")
+    assert user_parts(text) == [
+        {
+            "kind": "prompt",
+            "source": "scheduled",
+            "summary": "Merge watch W6: read the pipeline.",
+            "html": "<p>Merge watch W6: read the pipeline.<br>\nLog one line.</p>",
+        }
+    ]
+
+
+def test_a_prompt_with_its_own_tag_keeps_it():
+    text = "<task-notification><status>completed</status></task-notification>"
+    assert agent_prompt(text, "task") == text
+    assert (
+        agent_prompt("x", 'a" onload="y') == '<agent-prompt source="aonloady">\nx\n</agent-prompt>'
+    )

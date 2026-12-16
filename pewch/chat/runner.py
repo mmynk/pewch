@@ -44,6 +44,7 @@ from ..agents.harness import (
 )
 from ..store import Store, first_line
 from ..system.process import pidfd_open
+from .message_parts import agent_prompt
 
 log = logging.getLogger(__name__)
 
@@ -650,11 +651,13 @@ class ChatRunner:
                 live.turn_output = True
                 self._store.add_chat_message(chat_id, "tool", line)
                 self._deliver_held(chat_id, live)
-            case Echo(ref, text, external):
+            case Echo(ref, text, external, source):
                 live.last_user = None
                 if external:
                     if text:
-                        self._store.add_chat_message(chat_id, "user", text, asked=False)
+                        self._store.add_chat_message(
+                            chat_id, "user", agent_prompt(text, source), asked=False
+                        )
                 elif live.unread:
                     unread = live.unread.popleft()
                     stored = (

@@ -67,11 +67,13 @@ class Tool:
 class Echo:
     """A user message that the agent read. External is true for a message that the agent got
     from somewhere other than this runner, such as a finished background task; its text then
-    goes into the chat. Ref names the message for a later rewind."""
+    goes into the chat, and source names its origin as the agent reports it, such as
+    "scheduled". Ref names the message for a later rewind."""
 
     ref: str
     text: str = ""
     external: bool = False
+    source: str = ""
 
 
 @dataclass(frozen=True)

@@ -410,6 +410,10 @@ function partEls(m) {
         out.push(fold("event peer",
           [h("span", { class: "who" }, p.from), " ", p.summary],
           htmlEl("div", { class: "md" }, p.html)));
+      } else if (p.kind === "prompt") {
+        out.push(fold("event peer",
+          [h("span", { class: "who" }, p.source === "scheduled" ? "Scheduled" : "From the agent"), " ", p.summary],
+          htmlEl("div", { class: "md" }, p.html)));
       } else if (p.kind === "task") {
         const head = [h("span", { class: `badge ${STATUS_CLASS[p.status] || ""}` }, p.status || "task"), " ", p.summary];
         out.push(p.html ? fold("event task", head, htmlEl("div", { class: "md" }, p.html))

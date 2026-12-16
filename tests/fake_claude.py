@@ -158,7 +158,9 @@ def answer(turn, prompt):
         )
     if prompt == "REPORT":
         time.sleep(0.3)
-        report = "Another Claude session sent a message: report"
+        report = (
+            'Another Claude session sent a message:\n<agent-message from="a1">ok</agent-message>'
+        )
         emit(
             {
                 "type": "user",
@@ -169,6 +171,16 @@ def answer(turn, prompt):
             }
         )
         reply = f"{mode} {turn}: REPORT + " + " + ".join(wait_for_more())
+    if prompt == "WAKE":
+        emit(
+            {
+                "type": "user",
+                "isReplay": True,
+                "isSynthetic": True,
+                "turnOrigin": "scheduled",
+                "message": {"role": "user", "content": "Check the build."},
+            }
+        )
     if prompt == "WHERE":
         reply = f"{mode} {turn}: {os.getcwd()}"
     for word in reply.split(" "):

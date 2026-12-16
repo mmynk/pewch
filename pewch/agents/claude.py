@@ -82,6 +82,12 @@ def task_view(task: dict[str, Any]) -> dict[str, str]:
     }
 
 
+def _source(event: dict[str, Any]) -> str:
+    origin = event.get("origin")
+    kind = origin.get("kind") if isinstance(origin, dict) else None
+    return str(kind or event.get("turnOrigin") or ("synthetic" if event.get("isSynthetic") else ""))
+
+
 def message_text(event: dict[str, Any]) -> str:
     """The text of a user event, whose content is a string or a list of blocks."""
     content = event.get("message", {}).get("content")
@@ -171,7 +177,7 @@ def parse(line: bytes) -> list[Event]:
     if kind == "user" and event.get("isReplay"):
         external = bool(event.get("origin") or event.get("isSynthetic"))
         text = message_text(event) if external else ""
-        return [Busy(), Echo(str(event.get("uuid") or ""), text, external)]
+        return [Busy(), Echo(str(event.get("uuid") or ""), text, external, _source(event))]
     if kind == "control_response":
         response = event.get("response") or {}
         answer = response.get("response") or {}

@@ -376,3 +376,15 @@ async def test_enter_on_a_touch_screen_adds_a_line_and_send_sends(site, store):
         await page.click("#send")
         await expect(page.locator(".msg.assistant")).to_have_text("new 1: one\ntwo")
         await browser.close()
+
+
+async def test_a_scheduled_prompt_shows_as_a_card_not_as_your_message(page, store):
+    store.create_chat("c1")
+    store.add_chat_message("c1", "user", "watch the build")
+    text = '<agent-prompt source="scheduled">\nMerge watch: read the pipeline.\n</agent-prompt>'
+    store.add_chat_message("c1", "user", text, asked=False)
+    await page.goto("/chat#c1")
+    await expect(page.locator(f"{LOG} .say")).to_have_text(["watch the build"])
+    await expect(page.locator(f"{LOG} .event.peer summary")).to_have_text(
+        "Scheduled Merge watch: read the pipeline."
+    )

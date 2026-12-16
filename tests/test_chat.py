@@ -590,10 +590,23 @@ async def test_a_subagent_report_does_not_take_the_place_of_a_user_message(runne
     assert roles(store, "c1") == [
         ("user", "REPORT"),
         ("tool", "Read /x/note.txt"),
-        ("user", "Another Claude session sent a message: report"),
+        (
+            "user",
+            'Another Claude session sent a message:\n<agent-message from="a1">ok</agent-message>',
+        ),
         ("user", "hello"),
         ("assistant", "new 1: REPORT + hello"),
     ]
+
+
+async def test_a_scheduled_prompt_is_kept_apart_from_the_persons_words(runner, store):
+    store.create_chat("c1")
+    await runner.send("c1", "WAKE")
+    await finish(runner, "c1")
+    assert roles(store, "c1")[2] == (
+        "user",
+        '<agent-prompt source="scheduled">\nCheck the build.\n</agent-prompt>',
+    )
 
 
 async def test_an_idle_chat_with_a_background_task_runs_until_the_task_ends(store, tmp_path):
