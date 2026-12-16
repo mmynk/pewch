@@ -401,6 +401,13 @@ class Store:
         with self._transaction():
             self._db.execute("UPDATE chats SET session_id = ? WHERE id = ?", (session_id, chat_id))
 
+    def user_texts_with(self, fragment: str) -> list[tuple[str, str]]:
+        """The chat id and text of each user message that holds fragment."""
+        return self._db.execute(
+            "SELECT chat_id, text FROM chat_messages WHERE role = 'user' AND instr(text, ?) > 0",
+            (fragment,),
+        ).fetchall()
+
     def first_user_text(self, chat_id: str) -> str:
         row = self._db.execute(
             "SELECT text FROM chat_messages WHERE chat_id = ? AND role = 'user'"

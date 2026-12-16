@@ -261,6 +261,8 @@ def main() -> None:
     harnesses = {"claude": Claude(claude), "codex": Codex(shlex.split(args.codex_command))}
     chat = ChatRunner(store, harnesses, args.chat_cwd, run_dir, live_elsewhere=sessions.is_live)
     uploads = Uploads(args.db.parent / "uploads")
+    if swept := uploads.sweep(store):
+        logging.info("removed %d unused uploads", swept)
     os.umask(0o077)
     hosts = Hosts(args.hosts, args.name, home / "remotes")
     connections = Connections(home / "remotes", args.hosts)
