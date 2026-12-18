@@ -85,6 +85,26 @@ async def test_a_new_chat_works_in_the_folder_of_the_last_open_chat(page, store,
     await expect(page.locator(".msg.assistant")).to_have_text(f"new 1: {folder}")
 
 
+async def test_a_folder_card_starts_the_next_chat_in_that_folder(page, store, tmp_path):
+    for name, chats in (("old", ["c1"]), ("new", ["c2", "c3"])):
+        (tmp_path / name).mkdir()
+        for chat_id in chats:
+            store.create_chat(chat_id, cwd=str(tmp_path / name))
+    day = "UPDATE chats SET updated_at = ? WHERE id = ?"
+    store._db.execute(day, ("2026-01-01T00:00:00+00:00", "c1"))
+    store._db.execute(day, ("2026-01-02T00:00:00+00:00", "c2"))
+    store._db.execute(day, ("2026-01-03T00:00:00+00:00", "c3"))
+    await page.goto("/chat")
+    cards = page.locator("#setups .setup .name")
+    await expect(cards).to_have_text(["new", "old"])
+    await page.click("#setups .setup >> text=old")
+    await expect(page.locator("#setups .setup.on .name")).to_have_text("old")
+    await expect(page.locator("#cwd")).to_have_text(f"New chats read in {tmp_path / 'old'}")
+    await send(page, "WHERE")
+    await expect(page.locator(".msg.assistant")).to_have_text(f"new 1: {tmp_path / 'old'}")
+    await expect(page.locator("#empty")).to_be_hidden()
+
+
 async def test_the_copy_button_copies_the_markdown(page, store):
     store.create_chat("c1")
     store.add_chat_message("c1", "assistant", "**Done**, see `a.py`")

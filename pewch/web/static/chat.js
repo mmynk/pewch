@@ -15,6 +15,9 @@ let hostName = "";
 let farHosts = [];
 let farInfo = new Map(); // each answering host's agents, recent folders and default folder
 let draftHost = localStorage.getItem(LAST_HOST) || "";
+let draftPick = null; // the setup card picked for the next chat: { host, cwd, harness }
+let hereChats = [];
+const MAX_SETUPS = 4;
 let recentWorkspaces = [];
 let suggested = [];
 let suggestTimer = 0;
@@ -253,6 +256,7 @@ function drawFar() {
   drawHosts();
   drawAgents();
   if (!current) showFolder(nextFolder(), false);
+  drawSetups();
   const shown = farHosts.map((name) => ({ name, ...farLists.get(name) }));
   const key = JSON.stringify([current, shown.map((f) => [f.name, f.error, f.chats && chatKey(f.chats)])]);
   if (key === farKey) return;
@@ -337,11 +341,13 @@ const loadList = oneAtATime(async () => {
   for (const name of farHosts) loadFar(name);
   const body = await api("/api/chats");
   trackTurns(body.chats);
+  hereChats = body.chats;
   recentFolders = { latest: body.workspaces[0] || body.cwd, fallback: body.cwd };
   agents = body.agents;
   drawHosts();
   drawAgents();
   if (!current) showFolder(nextFolder(), false);
+  drawSetups();
   drawFar();
   const key = JSON.stringify([current, body.workspaces, agents, hostName, farHosts, chatKey(body.chats)]);
   if (key === listKey) return;
@@ -744,11 +750,62 @@ async function refresh() {
 // works in that host's latest folder.
 function nextFolder() {
   const host = pickedHost();
+  if (draftPick && draftPick.host === host) return draftPick.cwd;
   if (host) {
     const info = farInfo.get(host);
     return info ? info.workspaces[0] || info.cwd : "";
   }
   return localStorage.getItem(LAST_FOLDER) || recentFolders.latest || recentFolders.fallback;
+}
+
+// One card for each host, folder and agent of the latest chats, newest first.
+function recentSetups() {
+  const lists = [["", hereChats], ...farHosts.map((n) => [n, farLists.get(n)?.chats || []])];
+  const latest = new Map();
+  for (const [host, chats] of lists) {
+    for (const c of chats) {
+      const key = JSON.stringify([host, c.cwd, c.harness]);
+      const seen = latest.get(key);
+      if (!seen || seen.at < c.updated_at) latest.set(key, { host, cwd: c.cwd, harness: c.harness, at: c.updated_at });
+    }
+  }
+  return [...latest.values()].sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, MAX_SETUPS);
+}
+
+function agentLabel(host, harness) {
+  const list = host ? farInfo.get(host)?.agents || [] : agents;
+  return list.find((a) => a.name === harness)?.label || harness;
+}
+
+let setupsKey = "";
+
+function drawSetups() {
+  const setups = recentSetups();
+  const agentSelect = document.getElementById("agent");
+  const on = (s) => s.host === pickedHost() && s.cwd === nextFolder() && s.harness === agentSelect.value;
+  const key = JSON.stringify([setups.map((s) => [s.host, s.cwd, s.harness, ago(s.at), on(s)])]);
+  if (key === setupsKey) return;
+  setupsKey = key;
+  document.getElementById("setups").replaceChildren(...setups.map((s) => h("button", {
+    type: "button", class: `setup${on(s) ? " on" : ""}`, title: s.cwd, onclick: () => pickSetup(s),
+  },
+  h("span", { class: "name" }, folderName(s.cwd), s.host ? h("span", { class: "host" }, ` · ${s.host}`) : ""),
+  h("span", { class: "sub" }, `${agentLabel(s.host, s.harness)} · used ${ago(s.at)}`))));
+}
+
+function pickSetup(setup) {
+  draftPick = setup;
+  draftHost = setup.host;
+  localStorage.setItem(LAST_HOST, setup.host);
+  localStorage.setItem(LAST_AGENT, setup.harness);
+  if (!setup.host) localStorage.setItem(LAST_FOLDER, setup.cwd);
+  suggested = [];
+  drawHosts();
+  drawAgents();
+  drawFolderOptions();
+  showFolder(nextFolder(), false);
+  drawSetups();
+  document.getElementById("text").focus();
 }
 
 // The host picker shows only before the first message, and only when another host is known.
@@ -774,6 +831,7 @@ function drawAddButton(button, host, label) {
 
 document.getElementById("host").addEventListener("change", (e) => {
   draftHost = e.target.value;
+  draftPick = null;
   localStorage.setItem(LAST_HOST, draftHost);
   suggested = [];
   drawAgents();
@@ -799,6 +857,7 @@ function drawAgents() {
 document.getElementById("agent").addEventListener("change", (e) => {
   localStorage.setItem(LAST_AGENT, e.target.value);
   if (!current) showFolder(nextFolder(), false);
+  drawSetups();
 });
 
 function newChatBody(cwd) {

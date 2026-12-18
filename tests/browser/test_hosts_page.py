@@ -1,6 +1,7 @@
 """The chat page on a hub that reaches a second pewch server, "far", through its hosts folder."""
 
 import asyncio
+import re
 
 import pytest
 from aiohttp import web
@@ -135,3 +136,25 @@ async def test_a_chat_on_another_host_can_be_deleted(page, store, far):
     await page.click("#far li .del")
     await expect(page.locator("#far li")).to_have_count(0)
     assert far.chats() == []
+
+
+async def test_a_folder_card_on_another_host_starts_the_chat_there(page, store, far, tmp_path):
+    for name in ("old", "new"):
+        (tmp_path / name).mkdir()
+        far.create_chat(name, cwd=str(tmp_path / name))
+    far._db.execute("UPDATE chats SET updated_at = '2026-01-02T00:00:00+00:00' WHERE id = 'old'")
+    store.create_chat("near", cwd=str(tmp_path))
+    store._db.execute("UPDATE chats SET updated_at = '2026-01-01T00:00:00+00:00'")
+    await page.goto("/chat")
+    await expect(page.locator("#setups .setup")).to_have_text(
+        [
+            re.compile(r"^new · far"),
+            re.compile(r"^old · far"),
+            re.compile(f"^{tmp_path.name}Claude"),
+        ]
+    )
+    await page.click("#setups .setup >> text=old")
+    await page.fill("#text", "WHERE")
+    await page.press("#text", "Enter")
+    await expect(page.locator(".msg.assistant")).to_have_text(f"new 1: {tmp_path / 'old'}")
+    assert [c["id"] for c in store.chats()] == ["near"]
