@@ -115,6 +115,36 @@ async def test_the_copy_button_copies_the_markdown(page, store):
     assert await page.evaluate("navigator.clipboard.readText()") == "**Done**, see `a.py`"
 
 
+async def test_reply_quotes_the_message_after_the_draft(page, store):
+    store.create_chat("c1")
+    store.add_chat_message("c1", "assistant", "First line\n\n- Second")
+    await page.goto("/chat#c1")
+    await page.fill("#text", "hi")
+    await page.hover(".msg.assistant")
+    await page.click(".msg-actions .reply")
+    await expect(page.locator("#text")).to_have_value("hi\n\n> First line\n>\n> - Second\n\n")
+    await expect(page.locator("#text")).to_be_focused()
+
+
+async def test_reply_quotes_only_the_selected_words(page, store):
+    store.create_chat("c1")
+    store.add_chat_message("c1", "assistant", "keep this part and not that one")
+    await page.goto("/chat#c1")
+    await page.evaluate(
+        """() => {
+          const text = document.querySelector(".msg.assistant p").firstChild;
+          const range = document.createRange();
+          range.setStart(text, 5);
+          range.setEnd(text, 14);
+          getSelection().removeAllRanges();
+          getSelection().addRange(range);
+        }"""
+    )
+    await page.hover(".msg.assistant")
+    await page.click(".msg-actions .reply")
+    await expect(page.locator("#text")).to_have_value("> this part\n\n")
+
+
 async def test_a_stream_that_goes_quiet_is_opened_again(page):
     await page.goto("/chat")
     async with page.expect_request("**/api/events"):
