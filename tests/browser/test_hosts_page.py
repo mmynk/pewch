@@ -158,3 +158,19 @@ async def test_a_folder_card_on_another_host_starts_the_chat_there(page, store, 
     await page.press("#text", "Enter")
     await expect(page.locator(".msg.assistant")).to_have_text(f"new 1: {tmp_path / 'old'}")
     assert [c["id"] for c in store.chats()] == ["near"]
+
+
+async def test_the_plus_next_to_a_host_shows_only_that_hosts_folders(page, store, far, tmp_path):
+    for name, where in (("near", store), ("away", far)):
+        (tmp_path / name).mkdir()
+        where.create_chat(name, cwd=str(tmp_path / name))
+    far._db.execute("UPDATE chats SET updated_at = '2026-01-01T00:00:00+00:00'")
+    await page.goto("/chat")
+    names = page.locator("#setups .setup .name")
+    await expect(names).to_have_text(["near", "away · far"])
+    await page.click("#far h2 button.add")
+    await expect(names).to_have_text(["away · far"])
+    await page.select_option("#host", "")
+    await expect(names).to_have_text(["near"])
+    await page.click("#new")
+    await expect(names).to_have_count(2)

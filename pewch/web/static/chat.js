@@ -17,6 +17,7 @@ let farInfo = new Map(); // each answering host's agents, recent folders and def
 let draftHost = localStorage.getItem(LAST_HOST) || "";
 let draftPick = null; // the setup card picked for the next chat: { host, cwd, harness }
 let hereChats = [];
+let draftScope = null; // the host whose plus started this draft; its cards show alone
 const MAX_SETUPS = 4;
 let recentWorkspaces = [];
 let suggested = [];
@@ -760,7 +761,8 @@ function nextFolder() {
 
 // One card for each host, folder and agent of the latest chats, newest first.
 function recentSetups() {
-  const lists = [["", hereChats], ...farHosts.map((n) => [n, farLists.get(n)?.chats || []])];
+  const lists = [["", hereChats], ...farHosts.map((n) => [n, farLists.get(n)?.chats || []])]
+    .filter(([host]) => draftScope === null || host === draftScope);
   const latest = new Map();
   for (const [host, chats] of lists) {
     for (const c of chats) {
@@ -832,11 +834,13 @@ function drawAddButton(button, host, label) {
 document.getElementById("host").addEventListener("change", (e) => {
   draftHost = e.target.value;
   draftPick = null;
+  if (draftScope !== null) draftScope = draftHost;
   localStorage.setItem(LAST_HOST, draftHost);
   suggested = [];
   drawAgents();
   drawFolderOptions();
   showFolder(nextFolder(), false);
+  drawSetups();
 });
 
 // A chat keeps the agent that it started with, so the picker shows only before the first
@@ -994,6 +998,7 @@ async function deleteChat(c, key) {
 // The chat itself starts with its first message, on the host and with the agent picked by
 // then. A plus next to a host's name picks that host.
 async function startDraft(host) {
+  draftScope = host === undefined ? null : host;
   if (host !== undefined) {
     draftHost = host;
     localStorage.setItem(LAST_HOST, host);
