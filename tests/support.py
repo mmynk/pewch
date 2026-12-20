@@ -63,4 +63,7 @@ def make_app(store, tmp_path, docs_root=None, hosts=None, origins=()):
         live_elsewhere=sessions.is_live,
     )
     uploads = Uploads(tmp_path / "uploads")
-    return create_app(store, plugins, syncer, chat, sessions, uploads, hosts, origins), chat
+    app = create_app(
+        store, plugins, syncer, chat, sessions, uploads, hosts, origins, fonts=tmp_path / "fonts"
+    )
+    return app, chat

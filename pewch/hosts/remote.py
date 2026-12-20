@@ -1,20 +1,23 @@
 """`pewch hosts add|remove|list`: set up pewch on another host from this hub, over ssh.
 
-`add` builds this pewch from its source folder and installs that build on the host, so the
-host runs the same code as the hub and needs no login to fetch it. It then starts pewch as a
-service there, and names the host in the remotes folder, where the hub's server finds it and
-connects. Commands on the host run in its login shell, so the service gets the PATH that a
-terminal there has.
+`add` installs the same pewch as the hub on the host. A hub that runs from a source folder
+builds it and sends the build over ssh. A hub that uv installed from git has the host install
+the same commit. It then starts pewch as a service there, and names the host in the remotes
+folder, where the hub's server finds it and connects. Commands on the host run in its login
+shell, so the service gets the PATH that a terminal there has.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import shlex
 import subprocess
 import tempfile
 from collections.abc import Callable, Sequence
+from importlib import metadata
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from .hub import NAME, listening, read_remotes
 
@@ -41,19 +44,52 @@ def on_host(name: str, script: str) -> list[str]:
     return ["ssh", "-o", "BatchMode=yes", name, f"$SHELL -lc {shlex.quote(script)}"]
 
 
-def install_script(uv: str, wheel: str) -> str:
-    """Reads the build from stdin, installs it as a uv tool, and starts the service. The last
+def install_script(uv: str, source: str) -> str:
+    """Installs pewch as a uv tool and starts the service. A source ending in .whl is the
+    build, read from stdin; any other is what uv installs from, such as a git URL. The last
     line names the socket that the service listens on."""
+    if source.endswith(".whl"):
+        lines = [
+            "dir=$(mktemp -d)",
+            f'cat > "$dir/{source}"',
+            f'{uv} tool install --force --reinstall --quiet "$dir/{source}"',
+            'rm -rf "$dir"',
+        ]
+    else:
+        lines = [f"{uv} tool install --force --reinstall --quiet {shlex.quote(source)}"]
     return "\n".join(
         [
             "set -e",
-            "dir=$(mktemp -d)",
-            f'cat > "$dir/{wheel}"',
-            f'{uv} tool install --force --reinstall --quiet "$dir/{wheel}"',
-            'rm -rf "$dir"',
+            *lines,
             f'"$({uv} tool dir --bin)/pewch" service install',
             f'echo "{SOCKET_LINE}${{PEWCH_HOME:-$HOME/.pewch}}/pewch.sock"',
         ]
+    )
+
+
+def installed_from(root: Path, direct_url: str | None = None) -> Path | str:
+    """Where this pewch comes from: a source folder to build, or the git URL and commit that
+    uv installed it from. `root` is the folder above the package."""
+    if (root / "pyproject.toml").is_file():
+        return root
+    if direct_url is None:
+        try:
+            direct_url = metadata.distribution("pewch").read_text("direct_url.json")
+        except metadata.PackageNotFoundError:
+            direct_url = None
+    try:
+        info = json.loads(direct_url or "{}")
+    except ValueError:
+        info = {}
+    url, vcs = str(info.get("url", "")), info.get("vcs_info") or {}
+    if vcs.get("vcs") == "git" and vcs.get("commit_id"):
+        return f"git+{url}@{vcs['commit_id']}"
+    folder = Path(unquote(urlsplit(url).path)) if url.startswith("file://") else None
+    if folder and (folder / "pyproject.toml").is_file():
+        return folder
+    raise SystemExit(
+        "this pewch comes from neither git nor a source folder, so the hub cannot install"
+        " the same pewch on a host"
     )
 
 
@@ -79,7 +115,7 @@ def build(source: Path, out: Path, run: Run = _run) -> Path:
 def add(
     name: str,
     remotes: Path,
-    source: Path,
+    source: Path | str,
     run: Run = _run,
     ask: Callable[[str], str] = input,
     say: Callable[[str], None] = print,
@@ -94,13 +130,19 @@ def add(
             raise SystemExit(f"pewch needs uv on {name}")
         _check(run(on_host(name, UV_INSTALL)), f"installing uv on {name}")
         uv = "~/.local/bin/uv"
-    with tempfile.TemporaryDirectory() as out:
-        wheel = build(source, Path(out), run)
-        say(f"installing {wheel.name} on {name}")
+    if isinstance(source, str):
+        say(f"installing {source} on {name}")
         output = _check(
-            run(on_host(name, install_script(uv, wheel.name)), data=wheel.read_bytes()),
-            f"installing pewch on {name}",
+            run(on_host(name, install_script(uv, source))), f"installing pewch on {name}"
         )
+    else:
+        with tempfile.TemporaryDirectory() as out:
+            wheel = build(source, Path(out), run)
+            say(f"installing {wheel.name} on {name}")
+            output = _check(
+                run(on_host(name, install_script(uv, wheel.name)), data=wheel.read_bytes()),
+                f"installing pewch on {name}",
+            )
     lines = output.strip().splitlines()
     if not lines or not lines[-1].startswith(SOCKET_LINE):
         raise SystemExit(f"{name} did not say where pewch listens")

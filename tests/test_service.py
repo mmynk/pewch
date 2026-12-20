@@ -1,4 +1,5 @@
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -124,3 +125,9 @@ def test_a_first_install_takes_the_path_of_its_shell(tmp_path):
     service.install([], tmp_path, running_elsewhere=False, run=Systemd())
     text = (tmp_path / service.NAME).read_text()
     assert 'Environment="PATH=/home/me/.local/bin:/usr/bin"\n' in text
+
+
+def test_a_host_without_systemd_gets_a_plain_message(monkeypatch):
+    monkeypatch.setattr(service.shutil, "which", lambda name: None)
+    with pytest.raises(SystemExit, match="systemd user service, and systemctl is missing"):
+        service.install([], Path("/nowhere"), False)

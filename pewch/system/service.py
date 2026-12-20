@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
@@ -15,6 +16,10 @@ Run = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
 
 
 def _run(argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
+    if shutil.which(argv[0]) is None:
+        raise SystemExit(
+            f"pewch service install sets up a systemd user service, and {argv[0]} is missing"
+        )
     return subprocess.run(argv, capture_output=True, text=True, check=False)
 
 

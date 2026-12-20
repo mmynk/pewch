@@ -17,13 +17,17 @@ back later, and find each chat where you left it.
 - [Claude Code](https://code.claude.com/docs), [Codex](https://github.com/openai/codex),
   or both, already logged in on the machine
 
-## Quick start
+## Install
 
 ```sh
-git clone https://github.com/mmynk/pewch && cd pewch
-uv run python -m pewch.web.fonts   # optional: download the page's fonts
-uv run pewch
+uv tool install git+https://github.com/mmynk/pewch
+pewch service install
 ```
+
+`pewch service install` runs pewch as a systemd user service, so it starts with the machine
+and keeps running after you log out. After `uv tool upgrade pewch`, restart it with
+`systemctl --user restart pewch`. `pewch service uninstall` removes it. Without systemd, run
+`pewch` in a terminal instead.
 
 Pewch listens on a Unix socket, `~/.pewch/pewch.sock`. To open it from your laptop, forward a
 port over ssh and go to <http://localhost:8765>:
@@ -31,8 +35,6 @@ port over ssh and go to <http://localhost:8765>:
 ```sh
 ssh -L 8765:/home/<user>/.pewch/pewch.sock <host>
 ```
-
-On Linux, to keep it running, install it as a systemd user service: `uv run pewch service install`.
 
 ## Security
 
@@ -49,8 +51,14 @@ your login, your files and your tools.
 
 Instead of the ssh tunnel, you can serve pewch to your tailnet:
 
+```toml
+# ~/.pewch/config.toml
+port = 8765
+origin = ["https://<machine>.<tailnet>.ts.net"]
+```
+
 ```sh
-uv run pewch --port 8765 --origin https://<machine>.<tailnet>.ts.net
+systemctl --user restart pewch
 tailscale serve --bg 8765
 ```
 
@@ -90,7 +98,7 @@ chat-cwd = "~/src"
 | `--name` | none | This machine's name on the page |
 | `--reload` | off | Restart when the code changes; open pages reload too |
 
-`uv run pewch --help` lists every option. Set `PEWCH_HOME` to keep pewch's data somewhere other
+`pewch --help` lists every option. Set `PEWCH_HOME` to keep pewch's data somewhere other
 than `~/.pewch`.
 
 Claude reads its settings from `~/.claude/settings.json`. To use a cloud provider such as
@@ -102,10 +110,11 @@ Pick one machine as the hub. From the hub, add each other machine by its name in
 `~/.ssh/config`:
 
 ```sh
-uv run pewch hosts add devbox
+pewch hosts add devbox
 ```
 
-This installs pewch on `devbox`, starts it as a service there, and keeps an ssh connection to it.
+This installs the hub's version of pewch on `devbox`, starts it as a service there, and keeps an
+ssh connection to it.
 The hub's page then shows that machine's chats too. Use `pewch hosts list` and
 `pewch hosts remove` to manage them.
 
@@ -142,6 +151,9 @@ Pewch keeps chats and tasks in SQLite. The page follows changes over a server-se
 stream.
 
 ## Development
+
+From a clone, `uv run pewch --reload` runs the server and restarts it when the code changes.
+`pewch hosts add` from a clone sends other machines a build of the clone.
 
 ```sh
 uv run ruff format --check . && uv run ruff check . && uv run pytest

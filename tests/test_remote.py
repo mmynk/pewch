@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from pewch.hosts import remote
-from pewch.hosts.remote import add, install_script, list_hosts, on_host, remove
+from pewch.hosts.remote import add, install_script, installed_from, list_hosts, on_host, remove
 
 
 class Shell:
@@ -58,6 +58,36 @@ def test_the_install_script_installs_the_build_and_starts_the_service():
         '"$(~/.local/bin/uv tool dir --bin)/pewch" service install\n'
         'echo "PEWCH_SOCKET=${PEWCH_HOME:-$HOME/.pewch}/pewch.sock"'
     )
+
+
+def test_the_install_script_installs_a_git_source_without_a_build():
+    script = install_script("uv", "git+https://github.com/me/pewch@abc123")
+    assert script.splitlines()[1:] == [
+        "uv tool install --force --reinstall --quiet git+https://github.com/me/pewch@abc123",
+        '"$(uv tool dir --bin)/pewch" service install',
+        'echo "PEWCH_SOCKET=${PEWCH_HOME:-$HOME/.pewch}/pewch.sock"',
+    ]
+
+
+def test_add_has_the_host_install_the_hub_commit(tmp_path):
+    shell, said = Shell(), []
+    source = "git+https://github.com/me/pewch@abc123"
+    add("devbox", tmp_path / "remotes", source, shell, ask=None, say=said.append)
+    assert not any(c[0] == "uv" for c in shell.calls)
+    assert f"tool install --force --reinstall --quiet {source}" in shell.calls[2][4]
+    assert shell.data[2] is None
+    assert said[0] == f"installing {source} on devbox"
+    assert (tmp_path / "remotes" / "devbox").read_text() == "/home/me/.pewch/pewch.sock\n"
+
+
+def test_installed_from_prefers_a_source_folder_then_the_git_commit(tmp_path, source):
+    assert installed_from(source) == source
+    git = '{"url": "https://github.com/me/pewch", "vcs_info": {"vcs": "git", "commit_id": "abc"}}'
+    assert installed_from(tmp_path, git) == "git+https://github.com/me/pewch@abc"
+    folder = f'{{"url": "file://{source}", "dir_info": {{}}}}'
+    assert installed_from(tmp_path, folder) == source
+    with pytest.raises(SystemExit, match="neither git nor a source folder"):
+        installed_from(tmp_path, '{"url": "file:///tmp/pewch-0.1.0-py3-none-any.whl"}')
 
 
 def test_add_installs_this_build_and_names_the_host_for_the_hub(tmp_path, source):

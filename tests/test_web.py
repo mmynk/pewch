@@ -144,6 +144,14 @@ async def test_index_and_static_files_are_served(client):
     assert (await client.get("/api/format")).status == 200
 
 
+async def test_fonts_come_from_the_home_and_other_static_files_from_the_package(client, tmp_path):
+    assert (await client.get("/static/fonts/merriweather-normal.woff2")).status == 404
+    (tmp_path / "fonts" / "merriweather-normal.woff2").write_bytes(b"font")
+    resp = await client.get("/static/fonts/merriweather-normal.woff2")
+    assert (resp.status, await resp.read()) == (200, b"font")
+    assert (await client.get("/static/theme.css")).status == 200
+
+
 async def test_docs_list_and_search(client):
     body = await (await client.get("/api/docs")).json()
     assert body["projects"] == {"demo": "Demo"}

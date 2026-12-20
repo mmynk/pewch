@@ -1,23 +1,19 @@
-"""Downloads the page fonts into static/fonts. The files stay out of git.
+"""Downloads the page fonts into the pewch home. The server does it at start, in the
+background, so the files stay out of git and the package.
 
 Each file is pinned to a version and a SHA-256, so a changed file on the CDN is refused. A
-page without the files falls back to system fonts.
-
-    uv run python -m pewch.web.fonts
-"""
+page without the files falls back to system fonts."""
 
 from __future__ import annotations
 
 import hashlib
 import os
-import sys
 import tempfile
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
-FOLDER = Path(__file__).parent / "static" / "fonts"
 CDN = "https://cdn.jsdelivr.net/npm/@fontsource-variable/{family}@5.3.1/files/{family}-latin-wght-{style}.woff2"
 
 
@@ -60,7 +56,7 @@ def _download(url: str) -> bytes:
         return response.read()
 
 
-def fetch(folder: Path = FOLDER, download: Callable[[str], bytes] = _download) -> list[str]:
+def fetch(folder: Path, download: Callable[[str], bytes] = _download) -> list[str]:
     """Writes each missing or changed font file, and returns the names it wrote."""
     folder.mkdir(parents=True, exist_ok=True)
     wrote = []
@@ -79,17 +75,3 @@ def fetch(folder: Path = FOLDER, download: Callable[[str], bytes] = _download) -
         os.replace(tmp, path)
         wrote.append(font.file)
     return wrote
-
-
-def main() -> int:
-    try:
-        wrote = fetch()
-    except (OSError, ValueError) as error:
-        print(f"fonts: {error}", file=sys.stderr)
-        return 1
-    print(f"fonts: wrote {len(wrote)}, {len(FONTS) - len(wrote)} already in place")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

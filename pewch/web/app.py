@@ -665,7 +665,10 @@ def create_app(
     uploads: Uploads,
     hosts: Hosts | None = None,
     origins: Sequence[str] = (),
+    fonts: Path | None = None,
 ) -> web.Application:
+    """`fonts` is the folder that the server downloads the page fonts into. Without the
+    files, the page uses system fonts."""
     app = web.Application(middlewares=[local_only, plain_errors], client_max_size=MAX_BODY)
     app[ORIGINS] = frozenset(origins)
     app.on_response_prepare.append(no_cache_static)
@@ -688,6 +691,9 @@ def create_app(
     app.cleanup_ctx.append(_watch_hosts)
     app[DOCS] = {name: DocIndex(p.docs_root) for name, p in plugins.items() if p.docs_root}
     app.router.add_get("/", index)
+    if fonts is not None:
+        fonts.mkdir(parents=True, exist_ok=True)
+        app.router.add_static("/static/fonts/", fonts)
     app.router.add_static("/static/", STATIC)
     app.router.add_get("/api/tasks", get_tasks)
     app.router.add_get("/api/format", get_format)

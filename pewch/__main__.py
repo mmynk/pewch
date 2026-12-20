@@ -27,7 +27,7 @@ from .chat.runner import ChatRunner
 from .chat.uploads import Uploads
 from .hosts.connections import Connections
 from .hosts.hub import Hosts, listening
-from .hosts.remote import add, list_hosts, remove
+from .hosts.remote import add, installed_from, list_hosts, remove
 from .markup import set_text_links
 from .mcp import Tools
 from .model import set_id_links, set_review_ids
@@ -37,6 +37,7 @@ from .store import Store
 from .system.reload import supervise
 from .system.service import install, uninstall, unit_folder
 from .tasks.sync import Syncer
+from .web import fonts
 from .web.app import create_app
 
 HOST = "127.0.0.1"
@@ -184,6 +185,17 @@ def parse_args(argv: list[str], home: Path) -> argparse.Namespace:
     return args
 
 
+async def fetch_fonts(folder: Path) -> None:
+    """Downloads each missing font file. A failure leaves the page on system fonts."""
+    try:
+        wrote = await asyncio.to_thread(fonts.fetch, folder)
+    except (OSError, ValueError) as error:
+        logging.warning("fonts: %s; the page uses system fonts", error)
+        return
+    if wrote:
+        logging.info("fonts: downloaded %s", ", ".join(wrote))
+
+
 def server_args(argv: list[str]) -> list[str]:
     """The options for the server that the supervisor runs. They turn reload off, which
     config.toml may turn on."""
@@ -221,7 +233,7 @@ def hosts_main(argv: list[str], home: Path) -> None:
     args = parser.parse_args(argv)
     remotes = home / "remotes"
     if args.action == "add":
-        add(args.name, remotes, Path(__file__).resolve().parents[1])
+        add(args.name, remotes, installed_from(Path(__file__).resolve().parents[1]))
     elif args.action == "remove":
         remove(args.name, remotes)
     else:
@@ -266,7 +278,10 @@ def main() -> None:
     os.umask(0o077)
     hosts = Hosts(args.hosts, args.name, home / "remotes")
     connections = Connections(home / "remotes", args.hosts)
-    app = create_app(store, plugins, syncer, chat, sessions, uploads, hosts, args.origin)
+    font_dir = home / "fonts"
+    app = create_app(
+        store, plugins, syncer, chat, sessions, uploads, hosts, args.origin, fonts=font_dir
+    )
 
     async def lifecycle(app: web.Application):
         attached = await chat.attach()
@@ -274,7 +289,9 @@ def main() -> None:
             logging.info("attached to %d running chats", len(attached))
         syncer.start()
         keeper = asyncio.create_task(connections.run())
+        font_task = asyncio.create_task(fetch_fonts(font_dir))
         yield
+        font_task.cancel()
         keeper.cancel()
         await asyncio.gather(keeper, return_exceptions=True)
         await chat.close()
