@@ -24,7 +24,9 @@ async def test_syncs_reviews_of_open_tasks_and_unread_reviews_of_done_tasks(stor
         [
             parse_task("demo", {"id": "a", "name": "A", "reviews": ["PR-1", "PR-2"]}),
             parse_task("demo", {"id": "b", "name": "B", "reviews": ["PR-2"]}),
-            parse_task("demo", {"id": "c", "name": "C", "reviews": ["PR-3", "PR-4"], "status": "done"}),
+            parse_task(
+                "demo", {"id": "c", "name": "C", "reviews": ["PR-3", "PR-4"], "status": "done"}
+            ),
         ]
     )
     store.set_review_state(review("PR-3"))
@@ -58,7 +60,7 @@ async def test_a_state_in_another_shape_is_read_again_on_a_done_task(store):
         [parse_task("demo", {"id": "a", "name": "A", "reviews": ["PR-1"], "status": "done"})]
     )
     store.set_review_state(review("PR-1"))
-    store._db.execute("UPDATE review_state SET data = ?", ('{"review_id": "PR-1", "label": "open"}',))
+    store._db.execute("UPDATE review_state SET data = ?", ('{"id": "PR-1", "label": "open"}',))
     asked = []
 
     async def fetch(review_id):

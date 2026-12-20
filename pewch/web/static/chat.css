@@ -108,7 +108,6 @@ main { display: flex; flex-direction: column; min-height: 0; position: relative;
 .msg.assistant ul, .msg.assistant ol { padding-left: 22px; }
 .msg.assistant a { text-decoration: none; border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
 .msg.assistant a:hover { border-bottom-color: var(--accent); }
-.msg.assistant a[href*="/reviews/review-"] { white-space: nowrap; }
 .msg.assistant code { font: .84em var(--mono); background: var(--code-bg); padding: 1.5px 5px; border-radius: 5px; }
 .msg.assistant pre { font-size: 13px; line-height: 1.55; background: var(--code-bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; overflow-x: auto; }
 .msg.assistant pre code { font-size: 13px; background: none; padding: 0; white-space: pre; }

@@ -23,7 +23,7 @@ FINAL = ("merged", "discarded")
 
 def review(review_id="PR-1", label="open", **kw):
     return ReviewState(
-        review_id=review_id,
+        id=review_id,
         source="Example",
         label=label,
         final=label in FINAL,
@@ -35,7 +35,7 @@ def review(review_id="PR-1", label="open", **kw):
 class FakeSource:
     name = "Example"
     pattern = re.compile(r"PR-\d+")
-    url = "https://reviews.example.dev/{review_id}"
+    url = "https://reviews.example.dev/{id}"
     example = "PR-1"
 
     def __init__(self, fetch):

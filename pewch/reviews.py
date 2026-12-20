@@ -15,7 +15,7 @@ class ReviewError(Exception):
 
 @dataclass(frozen=True)
 class ReviewState:
-    review_id: str
+    id: str
     source: str
     """The name the page shows, for example "Gerrit" in "Gerrit says merged"."""
     label: str
@@ -36,7 +36,7 @@ class ReviewState:
         """None for a stored state in another shape; the next sync reads it again."""
         try:
             return cls(
-                review_id=str(data["review_id"]),
+                id=str(data["id"]),
                 source=str(data["source"]),
                 label=str(data["label"]),
                 final=bool(data["final"]),
@@ -52,7 +52,7 @@ class ReviewSource(Protocol):
     pattern: re.Pattern[str]
     """Matches a whole review id of this source."""
     url: str
-    """Holds `{review_id}`."""
+    """Holds `{id}`."""
     example: str
 
     async def fetch(self, review_id: str) -> ReviewState: ...
@@ -67,7 +67,7 @@ class Reviews:
 
     def url(self, review_id: str) -> str | None:
         source = self.source(review_id)
-        return source.url.format(review_id=review_id) if source else None
+        return source.url.format(id=review_id) if source else None
 
     async def fetch(self, review_id: str) -> ReviewState:
         source = self.source(review_id)

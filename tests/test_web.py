@@ -39,7 +39,7 @@ async def test_import_then_list(client):
     body = await (await client.get("/api/tasks")).json()
     assert body["projects"] == [{"name": "demo", "label": "Demo"}]
     (task,) = body["tasks"]
-    assert (task["key"], task["decision"], task["review_states"][0]["review_id"]) == (
+    assert (task["key"], task["decision"], task["review_states"][0]["id"]) == (
         "demo:a",
         "Ship on Friday?",
         "PR-1",

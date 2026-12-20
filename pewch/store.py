@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS history (
     data TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS review_state (
-    review_id TEXT PRIMARY KEY,
+    id TEXT PRIMARY KEY,
     data TEXT,
     fetched_at TEXT,
     error TEXT,
@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 CREATE INDEX IF NOT EXISTS chat_messages_by_chat ON chat_messages (chat_id, id);
 """
 
+TASK_FIELDS = frozenset(f.name for f in fields(Task))
 CHAT_ROLES = ("user", "assistant", "tool", "error")
 # What arrived after the last message the reader saw: 2 for an error, 1 for a reply, else 0.
 UNREAD = (
@@ -205,14 +206,14 @@ class Store:
     def set_review_state(self, state: ReviewState) -> bool:
         data = json.dumps(state.to_json(), sort_keys=True)
         with self._transaction():
-            row = self._db.execute("SELECT data, error FROM review_state WHERE review_id = ?", (state.review_id,))
+            row = self._db.execute("SELECT data, error FROM review_state WHERE id = ?", (state.id,))
             old = row.fetchone()
             self._db.execute(
-                "INSERT INTO review_state (review_id, data, fetched_at, error, error_at)"
-                " VALUES (?, ?, ?, NULL, NULL) ON CONFLICT (review_id) DO UPDATE SET"
+                "INSERT INTO review_state (id, data, fetched_at, error, error_at)"
+                " VALUES (?, ?, ?, NULL, NULL) ON CONFLICT (id) DO UPDATE SET"
                 " data = excluded.data, fetched_at = excluded.fetched_at,"
                 " error = NULL, error_at = NULL",
-                (state.review_id, data, now()),
+                (state.id, data, now()),
             )
             changed = old is None or old[0] != data or old[1] is not None
             if changed:
@@ -223,10 +224,12 @@ class Store:
     def set_review_error(self, review_id: str, error: str) -> bool:
         """Keeps the last good state, so the UI shows it next to the error."""
         with self._transaction():
-            old = self._db.execute("SELECT error FROM review_state WHERE review_id = ?", (review_id,)).fetchone()
+            old = self._db.execute(
+                "SELECT error FROM review_state WHERE id = ?", (review_id,)
+            ).fetchone()
             self._db.execute(
-                "INSERT INTO review_state (review_id, error, error_at) VALUES (?, ?, ?)"
-                " ON CONFLICT (review_id) DO UPDATE SET error = excluded.error,"
+                "INSERT INTO review_state (id, error, error_at) VALUES (?, ?, ?)"
+                " ON CONFLICT (id) DO UPDATE SET error = excluded.error,"
                 " error_at = excluded.error_at",
                 (review_id, error, now()),
             )
@@ -237,7 +240,7 @@ class Store:
         return changed
 
     def review_states(self) -> dict[str, StoredReview]:
-        rows = self._db.execute("SELECT review_id, data, fetched_at, error, error_at FROM review_state")
+        rows = self._db.execute("SELECT id, data, fetched_at, error, error_at FROM review_state")
         return {
             review_id: StoredReview(
                 ReviewState.from_json(json.loads(data)) if data else None,
@@ -542,7 +545,9 @@ def _chat(row: tuple[Any, ...]) -> dict[str, Any]:
 
 
 def _task(data: dict[str, Any]) -> Task:
-    data = dict(data)
-    data["reviews"] = tuple(data["reviews"])
+    """A stored row. A key that Task no longer has is dropped; the next import or sync fills
+    the row again."""
+    data = {k: v for k, v in data.items() if k in TASK_FIELDS}
+    data["reviews"] = tuple(data.get("reviews", ()))
     data["blocked_by"] = tuple(data["blocked_by"])
     return Task(**data)

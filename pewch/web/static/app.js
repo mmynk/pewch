@@ -77,13 +77,13 @@ function renderBar() {
 }
 
 function reviewCell(t) {
-  if (!t.review_states.length) return h("td", { class: "review_id mute" }, "-");
-  return h("td", { class: "review_id" }, t.review_states.map((c) => {
+  if (!t.review_states.length) return h("td", { class: "review mute" }, "-");
+  return h("td", { class: "review" }, t.review_states.map((c) => {
     const s = c.state;
     const label = s ? s.label : "not synced";
     const detail = s ? s.details : [];
     return h("div", { class: "reviewline" },
-      c.url ? link(c.url, c.review_id) : c.review_id, " ",
+      c.url ? link(c.url, c.id) : c.id, " ",
       h("span", { class: `pill review-${s ? s.label : "unknown"}` }, label),
       detail.length ? h("span", { class: "stage", title: s && s.summary }, detail.join(" · ")) : null,
       c.error ? h("span", { class: "err", title: c.error }, `Sync failed ${ago(c.error_at)}: ${c.error.slice(0, 120)}`) : null,

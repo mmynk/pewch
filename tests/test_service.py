@@ -117,9 +117,7 @@ def test_a_new_install_keeps_the_path_entries_of_the_old_unit(tmp_path):
     )
     service.install([], tmp_path, running_elsewhere=False, run=Systemd(active=True))
     text = (tmp_path / service.NAME).read_text()
-    assert (
-        'Environment="PATH=/home/me/.local/bin:/usr/bin:/home/me/.cargo/bin:/opt/$$x"\n' in text
-    )
+    assert 'Environment="PATH=/home/me/.local/bin:/usr/bin:/home/me/.cargo/bin:/opt/$$x"\n' in text
 
 
 def test_a_first_install_takes_the_path_of_its_shell(tmp_path):

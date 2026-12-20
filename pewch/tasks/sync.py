@@ -76,7 +76,7 @@ class Syncer:
                 error = await self._collect(plugin)
                 if error:
                     errors.append(error)
-            await asyncio.gather(*(self._sync_review(review_id) for review_id in self._reviews_to_sync()))
+            await asyncio.gather(*(self._sync_review(r) for r in self._reviews_to_sync()))
         finally:
             self.running = False
             self.last_error = "; ".join(errors) or None
@@ -93,7 +93,7 @@ class Syncer:
 
     def _reviews_to_sync(self) -> list[str]:
         states = self._store.review_states()
-        reviews: dict[str, None] = {}
+        ids: dict[str, None] = {}
         for stored in self._store.tasks():
             done = stored.task.status == "done"
             for review_id in stored.task.reviews:
@@ -106,8 +106,8 @@ class Syncer:
                         continue
                 elif known and known.state and known.state.final and not known.error:
                     continue
-                reviews[review_id] = None
-        return list(reviews)
+                ids[review_id] = None
+        return list(ids)
 
     async def _sync_review(self, review_id: str) -> None:
         async with self._limit:

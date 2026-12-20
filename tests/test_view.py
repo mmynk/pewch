@@ -7,8 +7,8 @@ from pewch.store import StoredReview
 from pewch.tasks.view import drift, task_rows
 
 
-def reviews(*states):
-    return {s.review_id: StoredReview(s, "2026-12-07T00:00:00+00:00", None, None) for s in states}
+def stored(*states):
+    return {s.id: StoredReview(s, "2026-12-07T00:00:00+00:00", None, None) for s in states}
 
 
 @pytest.mark.parametrize(
@@ -29,14 +29,16 @@ def reviews(*states):
 )
 def test_drift(status, states, expected):
     task = parse_task(
-        "demo", {"id": "a", "name": "A", "status": status, "reviews": [s.review_id for s in states]}
+        "demo", {"id": "a", "name": "A", "status": status, "reviews": [s.id for s in states]}
     )
-    assert drift(task, reviews(*states)) == expected
+    assert drift(task, stored(*states)) == expected
 
 
 def test_drift_is_empty_until_every_review_is_synced():
-    task = parse_task("demo", {"id": "a", "name": "A", "status": "done", "reviews": ["PR-1", "PR-2"]})
-    assert drift(task, reviews(review("PR-1"))) == ""
+    task = parse_task(
+        "demo", {"id": "a", "name": "A", "status": "done", "reviews": ["PR-1", "PR-2"]}
+    )
+    assert drift(task, stored(review("PR-1"))) == ""
 
 
 def test_row_links_and_review_view(store, ticket_links):
@@ -45,7 +47,7 @@ def test_row_links_and_review_view(store, ticket_links):
         {
             "id": "a",
             "name": "A",
-            "reviews": ["PR-7", "PR-3"],
+            "reviews": ["PR-7", "MR-3"],
             "links": {
                 "explainer": "explainers/two words.html",
                 "ticket": "T-123456",
@@ -64,10 +66,10 @@ def test_row_links_and_review_view(store, ticket_links):
     }
     assert row["review_states"] == [
         {
-            "review_id": "PR-7",
+            "id": "PR-7",
             "url": "https://reviews.example.dev/PR-7",
             "error": "boom",
             "error_at": row["review_states"][0]["error_at"],
         },
-        {"review_id": "PR-3", "url": None},
+        {"id": "MR-3", "url": None},
     ]

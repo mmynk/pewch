@@ -11,16 +11,16 @@ from ..reviews import Reviews
 from ..store import StoredReview, StoredTask
 
 
-def drift(task: Task, reviews: dict[str, StoredReview]) -> str:
+def drift(task: Task, stored: dict[str, StoredReview]) -> str:
     """One line when the stored status and the review source disagree. Empty when a review
     state is missing."""
-    states = [s for review_id in task.reviews if review_id in reviews and (s := reviews[review_id].state)]
+    states = [s for r in task.reviews if r in stored and (s := stored[r].state)]
     if not task.reviews or len(states) != len(task.reviews):
         return ""
     labels = [s.label for s in states]
     source = " and ".join(dict.fromkeys(s.source for s in states))
     if task.status == "done":
-        still_open = [s.review_id for s in states if not s.final]
+        still_open = [s.id for s in states if not s.final]
         if still_open:
             return f"Status says done. {source} says {', '.join(still_open)} is not merged."
         return ""
@@ -36,7 +36,7 @@ def drift(task: Task, reviews: dict[str, StoredReview]) -> str:
 
 
 def task_rows(
-    tasks: list[StoredTask], reviews: dict[str, StoredReview], reviews: Reviews
+    tasks: list[StoredTask], states: dict[str, StoredReview], reviews: Reviews
 ) -> list[dict[str, Any]]:
     rows = []
     for stored in tasks:
@@ -44,24 +44,24 @@ def task_rows(
         row = task.to_json()
         row["key"] = f"{task.project}:{task.id}"
         row["updated_at"] = stored.updated_at
-        row["drift"] = drift(task, reviews)
-        row["review_states"] = [_review_view(review_id, reviews.get(review_id), reviews) for review_id in task.reviews]
+        row["drift"] = drift(task, states)
+        row["review_states"] = [_review_view(r, states.get(r), reviews) for r in task.reviews]
         row["blocked_urls"] = {b: url for b in task.blocked_by if (url := reviews.url(b))}
         row["links"] = _links(task)
         rows.append(row)
     return rows
 
 
-def _review_view(review_id: str, stored: StoredReview | None, reviews: Reviews) -> dict[str, Any]:
-    view: dict[str, Any] = {"review_id": review_id, "url": reviews.url(review_id)}
-    if stored is None:
+def _review_view(review_id: str, state: StoredReview | None, reviews: Reviews) -> dict[str, Any]:
+    view: dict[str, Any] = {"id": review_id, "url": reviews.url(review_id)}
+    if state is None:
         return view
-    if stored.state:
-        view["state"] = stored.state.to_json()
-        view["fetched_at"] = stored.fetched_at
-    if stored.error:
-        view["error"] = stored.error
-        view["error_at"] = stored.error_at
+    if state.state:
+        view["state"] = state.state.to_json()
+        view["fetched_at"] = state.fetched_at
+    if state.error:
+        view["error"] = state.error
+        view["error_at"] = state.error_at
     return view
 
 

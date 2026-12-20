@@ -18,8 +18,8 @@ async def client():
 
 
 async def test_call_returns_parsed_json_and_sends_the_tool_list(client):
-    result = await client.call_tool("Echo", {"review_id": "PR-1"})
-    assert result == {"args": {"review_id": "PR-1"}, "allowed": ["Echo", "Fail", "Exit"]}
+    result = await client.call_tool("Echo", {"id": "PR-1"})
+    assert result == {"args": {"id": "PR-1"}, "allowed": ["Echo", "Fail", "Exit"]}
 
 
 async def test_tool_outside_the_list_never_reaches_the_server(client):

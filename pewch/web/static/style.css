@@ -30,7 +30,7 @@ table { width: 100%; border-collapse: collapse; background: var(--card); border:
 th { text-align: left; font-size: 12px; font-weight: 600; color: var(--mute); padding: 8px 10px; border-bottom: 1px solid var(--line); background: #fafbfc; white-space: nowrap; }
 td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
 td.task { min-width: 260px; }
-td.review_id { min-width: 210px; }
+td.review { min-width: 210px; }
 td a { white-space: nowrap; }
 tr.you td { background: var(--you); }
 tr.parent td { border-bottom: 0; }

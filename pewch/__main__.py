@@ -160,7 +160,7 @@ def parse_args(argv: list[str], home: Path) -> argparse.Namespace:
         "--origin",
         action="append",
         default=[],
-        help="an https origin, such as a tunnel URL, whose pages may also write; repeatable",
+        help="an https origin, such as a Tailscale URL, whose pages may also write; repeatable",
     )
     parser.add_argument(
         "--reload",

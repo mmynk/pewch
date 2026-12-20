@@ -71,7 +71,9 @@ def test_bad_rows_name_the_field(raw, message):
 def test_a_review_id_must_fit_a_loaded_source():
     set_review_ids([(re.compile(r"PR-\d+"), "PR-12")])
     try:
-        assert parse_task("demo", {"id": "a", "name": "A", "reviews": ["PR-1"]}).reviews == ("PR-1",)
+        assert parse_task("demo", {"id": "a", "name": "A", "reviews": ["PR-1"]}).reviews == (
+            "PR-1",
+        )
         with pytest.raises(InvalidTask, match="'12345' is not a review id like PR-12"):
             parse_task("demo", {"id": "a", "name": "A", "reviews": ["12345"]})
     finally:
