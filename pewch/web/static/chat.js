@@ -785,14 +785,19 @@ function drawSetups() {
   const setups = recentSetups();
   const agentSelect = document.getElementById("agent");
   const on = (s) => s.host === pickedHost() && s.cwd === nextFolder() && s.harness === agentSelect.value;
-  const key = JSON.stringify([setups.map((s) => [s.host, s.cwd, s.harness, ago(s.at), on(s)])]);
+  const other = draftPick && !setups.some(on) ? draftPick : null;
+  const key = JSON.stringify([setups.map((s) => [s.host, s.cwd, s.harness, ago(s.at), on(s)]), other]);
   if (key === setupsKey) return;
   setupsKey = key;
   document.getElementById("setups").replaceChildren(...setups.map((s) => h("button", {
     type: "button", class: `setup${on(s) ? " on" : ""}`, title: s.cwd, onclick: () => pickSetup(s),
   },
   h("span", { class: "name" }, folderName(s.cwd), s.host ? h("span", { class: "host" }, ` · ${s.host}`) : ""),
-  h("span", { class: "sub" }, `${agentLabel(s.host, s.harness)} · used ${ago(s.at)}`))));
+  h("span", { class: "sub" }, `${agentLabel(s.host, s.harness)} · used ${ago(s.at)}`))),
+  h("button", { type: "button", class: `setup other${other ? " on" : ""}`, title: other?.cwd, onclick: openPicker },
+    h("span", { class: "name" }, other ? folderName(other.cwd) : "Other folder…",
+      other?.host ? h("span", { class: "host" }, ` · ${other.host}`) : ""),
+    h("span", { class: "sub" }, other ? "Pick another folder" : "Browse or search")));
 }
 
 function pickSetup(setup) {
@@ -831,16 +836,22 @@ function drawAddButton(button, host, label) {
   return button;
 }
 
-document.getElementById("host").addEventListener("change", (e) => {
-  draftHost = e.target.value;
+function chooseHost(host) {
+  draftHost = host;
   draftPick = null;
   if (draftScope !== null) draftScope = draftHost;
   localStorage.setItem(LAST_HOST, draftHost);
   suggested = [];
+  drawHosts();
   drawAgents();
   drawFolderOptions();
   showFolder(nextFolder(), false);
   drawSetups();
+}
+
+document.getElementById("host").addEventListener("change", (e) => {
+  closePicker();
+  chooseHost(e.target.value);
 });
 
 // A chat keeps the agent that it started with, so the picker shows only before the first
@@ -910,7 +921,8 @@ function editFolder(on) {
 }
 
 document.getElementById("cwd").addEventListener("click", () => {
-  if (!folder.fixed) editFolder(true);
+  if (!current) openPicker();
+  else if (!folder.fixed) editFolder(true);
 });
 document.getElementById("cwd-cancel").addEventListener("click", () => editFolder(false));
 
@@ -1004,6 +1016,7 @@ async function startDraft(host) {
     localStorage.setItem(LAST_HOST, host);
   }
   current = null;
+  closePicker();
   showList(false);
   suggested = [];
   document.getElementById("stop").hidden = true;

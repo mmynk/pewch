@@ -146,7 +146,7 @@ async def test_a_folder_card_on_another_host_starts_the_chat_there(page, store, 
     store.create_chat("near", cwd=str(tmp_path))
     store._db.execute("UPDATE chats SET updated_at = '2026-01-01T00:00:00+00:00'")
     await page.goto("/chat")
-    await expect(page.locator("#setups .setup")).to_have_text(
+    await expect(page.locator("#setups .setup:not(.other)")).to_have_text(
         [
             re.compile(r"^new · far"),
             re.compile(r"^old · far"),
@@ -166,7 +166,7 @@ async def test_the_plus_next_to_a_host_shows_only_that_hosts_folders(page, store
         where.create_chat(name, cwd=str(tmp_path / name))
     far._db.execute("UPDATE chats SET updated_at = '2026-01-01T00:00:00+00:00'")
     await page.goto("/chat")
-    names = page.locator("#setups .setup .name")
+    names = page.locator("#setups .setup:not(.other) .name")
     await expect(names).to_have_text(["near", "away · far"])
     await page.click("#far h2 button.add")
     await expect(names).to_have_text(["away · far"])
@@ -174,3 +174,21 @@ async def test_the_plus_next_to_a_host_shows_only_that_hosts_folders(page, store
     await expect(names).to_have_text(["near"])
     await page.click("#new")
     await expect(names).to_have_count(2)
+
+
+async def test_the_picker_lists_the_folders_of_the_chosen_host(page, tmp_path):
+    (tmp_path / "far" / "only-far").mkdir()
+    await page.goto("/chat")
+    await page.click("#setups .setup.other")
+    await page.click("#picker-hosts >> text=far")
+    await expect(page.locator("#picker-hosts .on")).to_have_text("far")
+    await expect(page.locator("#host")).to_have_value("far")
+    await page.fill("#picker-find", f"{tmp_path}/far/")
+    await page.click("#picker-list .row >> text=only-far")
+    await page.click("#picker-use")
+    await expect(page.locator("#cwd")).to_have_text(
+        f"New chats on far read in {tmp_path}/far/only-far"
+    )
+    await page.fill("#text", "WHERE")
+    await page.press("#text", "Enter")
+    await expect(page.locator(".msg.assistant")).to_have_text(f"new 1: {tmp_path}/far/only-far")

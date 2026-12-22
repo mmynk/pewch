@@ -44,6 +44,16 @@
     <div id="empty" class="start">
       <h2>Where do you want to work?</h2>
       <div id="setups" class="setups"></div>
+      <div id="picker" class="picker" role="group" aria-label="Folder picker" hidden>
+        <div id="picker-hosts" class="picker-hosts"></div>
+        <div id="picker-path" class="picker-path"></div>
+        <input id="picker-find" type="text" spellcheck="false" autocomplete="off" placeholder="Find a folder, or type a path" aria-label="Find a folder">
+        <div id="picker-list" class="picker-list"></div>
+        <div class="picker-foot">
+          <button id="picker-cancel" type="button">Cancel</button>
+          <button id="picker-use" class="primary" type="button"></button>
+        </div>
+      </div>
     </div>
     <div id="log" class="log" hidden>
       <button id="older" class="older" type="button" hidden>Load older messages</button>
@@ -71,6 +81,7 @@
 <script src="/static/dom.js"></script>
 <script src="/static/steps.js"></script>
 <script src="/static/chat.js"></script>
+<script src="/static/picker.js"></script>
 <script src="/static/copy.js"></script>
 <script src="/static/attach.js"></script>
 </body>

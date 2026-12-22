@@ -52,6 +52,27 @@ main { display: flex; flex-direction: column; min-height: 0; position: relative;
 .setup .name { font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .setup .host, .setup .sub { color: var(--mute); font-weight: 400; }
 .setup .sub { font-size: 12px; }
+.setup.other { border-style: dashed; }
+.picker { display: flex; flex-direction: column; gap: 10px; width: min(520px, 100%); padding: 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--raised); box-shadow: var(--shadow); }
+.picker input { font: 14px var(--ui); padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--ink); }
+.picker input:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.picker-hosts { display: flex; flex-wrap: wrap; gap: 6px; }
+.picker-hosts:empty { display: none; }
+.host-tab { font-size: 13px; padding: 2px 12px; border-radius: 999px; background: none; color: var(--soft); }
+.host-tab.on { border-color: var(--accent); color: var(--accent); }
+.picker-path { display: flex; flex-wrap: wrap; align-items: center; font: 13px var(--mono); }
+.crumb { border: 0; background: none; padding: 2px 4px; border-radius: 4px; font: inherit; color: var(--mute); }
+.crumb:last-child { color: var(--ink); font-weight: 600; }
+.crumb:hover { color: var(--accent); }
+.crumb:nth-child(n+3)::before { content: "/"; margin-right: 6px; color: var(--mute); font-weight: 400; }
+.picker-list { height: 260px; overflow-y: auto; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 6px 0; }
+.picker-list .row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; border: 0; background: none; padding: 7px 10px; border-radius: 8px; text-align: left; }
+.picker-list .row:hover, .picker-list .row.at { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.picker-list .name { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-list .note { min-width: 0; font-size: 12px; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-list p { margin: 10px; }
+.picker-foot { display: flex; justify-content: flex-end; gap: 8px; }
+.picker-foot .primary { max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A long word breaks rather than widen the log. A table keeps its words and scrolls inside
    its own box. */
 .log { overflow-wrap: anywhere; }
@@ -153,6 +174,7 @@ main { display: flex; flex-direction: column; min-height: 0; position: relative;
   .start { padding: 24px 16px; }
   .setups { flex-direction: column; align-items: stretch; width: 100%; }
   .setup { max-width: none; }
+  .picker input { font-size: 16px; }
   .log { padding: 16px 12px 24px; }
   .msg.user { max-width: 88%; }
   .msg.assistant { padding: 12px 14px; }

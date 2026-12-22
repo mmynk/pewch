@@ -95,7 +95,7 @@ async def test_a_folder_card_starts_the_next_chat_in_that_folder(page, store, tm
     store._db.execute(day, ("2026-01-02T00:00:00+00:00", "c2"))
     store._db.execute(day, ("2026-01-03T00:00:00+00:00", "c3"))
     await page.goto("/chat")
-    cards = page.locator("#setups .setup .name")
+    cards = page.locator("#setups .setup:not(.other) .name")
     await expect(cards).to_have_text(["new", "old"])
     await page.click("#setups .setup >> text=old")
     await expect(page.locator("#setups .setup.on .name")).to_have_text("old")
@@ -248,10 +248,63 @@ async def test_a_chat_with_messages_asks_before_it_goes(page):
     assert (len(asked), await page.locator("#banner").is_hidden()) == (1, True)
 
 
-async def test_the_folder_box_completes_a_path_with_tab(page, tmp_path):
+async def test_the_picker_opens_folders_and_works_in_the_open_one(page, tmp_path):
+    (tmp_path / "work" / "apple" / "core").mkdir(parents=True)
+    (tmp_path / "work" / "pear").mkdir()
+    await page.goto("/chat")
+    await page.click("#setups .setup.other")
+    await expect(page.locator("#setups")).to_be_hidden()
+    rows = page.locator("#picker-list .name")
+    await page.fill("#picker-find", f"{tmp_path}/work/")
+    await expect(rows).to_have_text(["apple", "pear"])
+    await page.click("#picker-list .row >> text=apple")
+    await expect(rows).to_have_text(["core"])
+    await expect(page.locator("#picker-path .crumb").last).to_have_text("apple")
+    await page.click("#picker-use")
+    await expect(page.locator("#picker")).to_be_hidden()
+    await expect(page.locator("#setups .setup.on .name")).to_have_text("apple")
+    await send(page, "WHERE")
+    await expect(page.locator(".msg.assistant")).to_have_text(f"new 1: {tmp_path}/work/apple")
+
+
+async def test_the_picker_works_from_the_keyboard(page, tmp_path):
+    (tmp_path / "work" / "apple").mkdir(parents=True)
+    (tmp_path / "work" / "pear").mkdir()
+    await page.goto("/chat")
+    await page.click("#cwd")
+    await page.fill("#picker-find", f"{tmp_path}/work/")
+    await expect(page.locator("#picker-use")).to_have_text("Work in work")
+    await page.type("#picker-find", "pe")
+    await expect(page.locator("#picker-use")).to_have_text("Work in pear")
+    await page.press("#picker-find", "Enter")
+    await expect(page.locator("#picker-path .crumb").last).to_have_text("pear")
+    await page.press("#picker-find", "Backspace")
+    await expect(page.locator("#picker-use")).to_have_text("Work in work")
+    await page.press("#picker-find", "ArrowDown")
+    await page.press("#picker-find", "Enter")
+    await expect(page.locator("#picker-path .crumb").last).to_have_text("apple")
+    await page.press("#picker-find", "Enter")
+    await expect(page.locator("#cwd")).to_have_text(f"New chats read in {tmp_path}/work/apple")
+
+
+async def test_the_picker_finds_a_recent_folder_by_any_part_of_its_path(page, store, tmp_path):
+    (tmp_path / "deep" / "my-tracker").mkdir(parents=True)
+    (tmp_path / "side").mkdir()
+    store.create_chat("c1", cwd=str(tmp_path / "deep" / "my-tracker"))
+    await page.goto("/chat")
+    await page.click("#setups .setup.other")
+    await page.fill("#picker-find", f"{tmp_path}/side/")
+    await expect(page.locator("#picker-list p")).to_have_text("No folders in here")
+    await page.fill("#picker-find", "tracker")
+    await page.click("#picker-list .row >> text=my-tracker")
+    await expect(page.locator("#cwd")).to_have_text(f"New chats read in {tmp_path}/deep/my-tracker")
+
+
+async def test_the_folder_box_completes_a_path_with_tab(page, store, tmp_path):
     (tmp_path / "work" / "tracker-one").mkdir(parents=True)
     (tmp_path / "work" / "tracker-two").mkdir()
-    await page.goto("/chat")
+    store.create_chat("c1", cwd=str(tmp_path))
+    await page.goto("/chat#c1")
     await page.click("#cwd")
     await page.fill("#cwd-input", f"{tmp_path}/wo")
     await page.wait_for_timeout(400)
