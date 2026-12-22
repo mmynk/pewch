@@ -10,6 +10,7 @@ more message within 2 seconds, and answers both in the same turn.
 "LATER" answers, then starts a turn by itself 0.5 seconds later, as after a background task.
 "REPORT" gets a subagent report during its turn, then reads one more message.
 "BGTASK" reports one background task that ends 0.6 seconds after the answer.
+"/model NAME" answers as a local command: no replay of the message, and no model turn.
 "CRON" calls the tool that schedules a prompt.
 "SUBAGENT" answers, then its background subagent runs a tool 0.3 seconds later.
 "HUSH" shows nothing until an interrupt arrives. A later rewind forgets the message, unless the
@@ -115,6 +116,19 @@ def answer(turn, prompt):
         sys.stderr.write("first line\nfatal: no credentials\n")
         sys.stderr.flush()
         sys.exit(2)
+    if prompt.startswith("/model "):
+        time.sleep(0.3)
+        name = prompt.removeprefix("/model ")
+        content = [{"type": "text", "text": f"Set model to {name}"}]
+        emit(
+            {
+                "type": "assistant",
+                "message": {"model": "<synthetic>", "content": content},
+                "local_command_run": {"command": "model", "args": name},
+            }
+        )
+        emit({"type": "result", "subtype": "success", "is_error": False, "num_turns": 0})
+        return
     if prompt == "NOLOGIN":
         notice = "Not logged in · Please run /login"
         emit(
@@ -257,6 +271,8 @@ while (message := inbox.get()) is not None:
         emit({"type": "control_response", "response": reply_to})
     if message.get("type") == "user":
         turn += 1
-        replay(message)
-        answer(turn, message["message"]["content"])
+        text = message["message"]["content"]
+        if not text.startswith("/model "):
+            replay(message)
+        answer(turn, text)
 time.sleep(0.3)

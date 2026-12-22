@@ -320,6 +320,31 @@ async def test_a_claude_code_notice_shows_once_as_an_error(runner, store):
     ]
 
 
+async def test_a_local_command_ends_its_turn_and_the_next_message_goes_out(runner, store):
+    store.create_chat("c1")
+    await runner.send("c1", "/model opus")
+    await runner.send("c1", "hello")
+    await finish(runner, "c1")
+    assert [m for m in roles(store, "c1") if m[0] != "tool"] == [
+        ("user", "/model opus"),
+        ("assistant", "Set model to opus"),
+        ("user", "hello"),
+        ("assistant", "new 2: hello"),
+    ]
+    assert store.chat("c1")["state"] == "idle"
+
+
+async def test_a_local_command_sent_during_a_turn_shows_in_the_chat(runner, store):
+    store.create_chat("c1")
+    await runner.send("c1", "hello")
+    await runner.send("c1", "/model opus")
+    await finish(runner, "c1")
+    assert roles(store, "c1")[-2:] == [
+        ("user", "/model opus"),
+        ("assistant", "Set model to opus"),
+    ]
+
+
 async def test_crash_shows_the_last_stderr_line(runner, store):
     store.create_chat("c1")
     await runner.send("c1", "CRASH")

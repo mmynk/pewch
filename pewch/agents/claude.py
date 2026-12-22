@@ -173,6 +173,8 @@ def parse(line: bytes) -> list[Event]:
         text = str(delta.get("text", "")) if delta.get("type") == "text_delta" else ""
         return [Busy(), Delta(text)] if text else [Busy()]
     if kind == "assistant":
+        if event.get("local_command_run"):
+            return [Busy(), *_local_command(event.get("message", {}))]
         return [Busy(), *_blocks(event.get("message", {}))]
     if kind == "user" and event.get("isReplay"):
         external = bool(event.get("origin") or event.get("isSynthetic"))
@@ -196,6 +198,12 @@ def parse(line: bytes) -> list[Event]:
         denials = event.get("permission_denials") or []
         return [TurnEnded(error, [blocked_line(d) for d in denials])]
     return []
+
+
+def _local_command(message: dict[str, Any]) -> list[Event]:
+    """Claude Code answers a command such as /model by itself, and does not replay the message
+    that held it. The answer therefore also counts as the echo of that message."""
+    return [Echo(""), Answer(message_text({"message": message}))]
 
 
 def _blocks(message: dict[str, Any]) -> list[Event]:
