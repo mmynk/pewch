@@ -50,7 +50,6 @@ log = logging.getLogger(__name__)
 
 MAX_TEXT = 20_000
 MAX_LIVE = 4
-KEPT_SEND_IDS = 500
 STDERR_TAIL = 2_000
 LINE_LIMIT = 16 * 1024 * 1024
 READ_EVERY_S = 0.05
@@ -233,7 +232,7 @@ class ChatRunner:
         self._live_listeners: list[Callable[[str], None]] = []
         self._requests = 0
         self._queue_ids = 0
-        self._accepted: deque[tuple[str, str]] = deque(maxlen=KEPT_SEND_IDS)
+        self._held_sends: dict[tuple[str, str], str] = {}
         self._starting = asyncio.Lock()
 
     @property
@@ -300,7 +299,8 @@ class ChatRunner:
 
     async def send(self, chat_id: str, text: str, send_id: str | None = None) -> None:
         """Gives the message to the agent, or holds it while a turn runs. A repeat of an
-        accepted send_id does nothing, so a page that got no answer can send again."""
+        accepted send_id does nothing, so a page that got no answer can send again. The id of
+        a held message is stored only when the agent gets it, because a restart drops both."""
         chat = self._store.chat(chat_id)
         if chat is None:
             raise ChatError("no such chat")
@@ -310,7 +310,9 @@ class ChatRunner:
         if len(text) > MAX_TEXT:
             raise ChatError(f"the message is longer than {MAX_TEXT} characters")
         async with self._starting:
-            if send_id and (chat_id, send_id) in self._accepted:
+            if send_id and (
+                (chat_id, send_id) in self._held_sends or self._store.has_send(chat_id, send_id)
+            ):
                 return
             live = self._live.get(chat_id)
             if live and live.busy and live.stopping:
@@ -321,16 +323,18 @@ class ChatRunner:
             if live is None:
                 live = await self._start(self._store.chat(chat_id) or chat)
             live.disarm("idle")
-            if send_id:
-                self._accepted.append((chat_id, send_id))
             if live.busy:
                 self._queue_ids += 1
+                if send_id:
+                    self._held_sends[chat_id, send_id] = f"q{self._queue_ids}"
                 live.held.append((f"q{self._queue_ids}", text))
                 self._store.mark_asked(chat_id)
                 self._notify_live(chat_id)
                 return
             live.unread.append(None)
             self._begin_turn(live)
+        if send_id:
+            self._store.add_send(chat_id, send_id)
         live.sent_id = self._store.add_chat_message(chat_id, "user", text)
         self._store.set_chat_state(chat_id, "running")
         self._write(live, live.harness.user(text))
@@ -792,6 +796,10 @@ class ChatRunner:
         for _, text in live.held:
             live.unread.append(text)
             self._write(live, live.harness.user(text))
+        for (chat, send_id), queue_id in list(self._held_sends.items()):
+            if chat == chat_id and any(queue_id == held_id for held_id, _ in live.held):
+                del self._held_sends[chat, send_id]
+                self._store.add_send(chat_id, send_id)
         live.held.clear()
         self._notify_live(chat_id)
 

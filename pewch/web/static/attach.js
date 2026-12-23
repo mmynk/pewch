@@ -66,13 +66,16 @@ function hasAttached() {
   return attached.some((a) => a.chat === current);
 }
 
-// The paths for the current chat, after their uploads end.
-function attachedPaths() {
-  return Promise.all(attached.filter((a) => a.chat === current).map((a) => a.upload));
+// Moves the current chat's files out of the message box and returns them.
+function takeAttached() {
+  const taken = attached.filter((a) => a.chat === current);
+  attached = attached.filter((a) => a.chat !== current);
+  showAttached();
+  return taken;
 }
 
-function clearAttached() {
-  attached = attached.filter((a) => a.chat !== current);
+function putBackAttached(items) {
+  attached.push(...items);
   showAttached();
 }
 

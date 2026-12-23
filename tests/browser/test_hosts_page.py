@@ -81,6 +81,37 @@ async def test_a_chat_on_another_host_opens_and_answers_live(page, store, far):
     await expect(page.locator(".msg.assistant")).to_have_text("new 1: hello")
 
 
+@pytest.mark.parametrize("reached", [True, False])
+async def test_an_older_host_gets_one_try_and_then_a_look_at_the_chat(page, far, reached):
+    far.create_chat("f1", title="far chat")
+    posts = []
+
+    async def older(route):
+        body = await (await route.fetch()).json()
+        del body["drops_repeats"]
+        await route.fulfill(json=body)
+
+    async def lose_the_answer(route):
+        posts.append(route.request.post_data_json)
+        if reached:
+            await route.fetch()
+        await route.abort()
+
+    await page.route("**/h/far/api/chats", older)
+    await page.route("**/messages", lose_the_answer)
+    await page.goto("/chat")
+    await page.click("#far li")
+    await expect(page.locator("#state")).to_have_text("New session")
+    await page.fill("#text", "hello")
+    await page.press("#text", "Enter")
+    if reached:
+        await expect(page.locator(".msg.assistant:not(.draft)")).to_have_text("new 1: hello")
+        await expect(page.locator("#outbox .msg")).to_have_count(0)
+    else:
+        await expect(page.locator("#outbox .note")).to_have_text("Not confirmed")
+    assert len(posts) == 1
+
+
 async def test_a_new_chat_starts_on_the_host_picked_in_the_message_box(page, store, far):
     await page.goto("/chat")
     await expect(page.locator("#far h2")).to_have_text(["Chats on far"])

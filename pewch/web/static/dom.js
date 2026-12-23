@@ -47,10 +47,10 @@ function shortDate(iso) {
 // 25 seconds, so a stream with no event for a minute is dead even when the browser still
 // holds it open, as after sleep or a dropped tunnel. Then the page opens a new stream, and
 // each new stream fires "open". A changed boot id means new server code, so the page reloads;
-// a stream of another host passes reload false. The result closes the stream for good.
+// a stream of another host passes no reload. The result closes the stream for good.
 const STALE_MS = 60000;
 
-function liveEvents(listeners, url = "/api/events", reload = true) {
+function liveEvents(listeners, url = "/api/events", reload = () => location.reload()) {
   let source = null;
   let last = 0;
   let boot = null;
@@ -62,7 +62,7 @@ function liveEvents(listeners, url = "/api/events", reload = true) {
     source.addEventListener("ping", seen);
     source.addEventListener("boot", (e) => {
       seen();
-      if (reload && boot !== null && e.data !== boot) location.reload();
+      if (reload && boot !== null && e.data !== boot) reload();
       boot = e.data;
     });
     for (const [name, listener] of Object.entries(listeners)) {

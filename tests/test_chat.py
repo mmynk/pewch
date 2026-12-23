@@ -160,6 +160,24 @@ async def test_a_repeated_send_id_gives_one_message(runner, store):
     assert roles(store, "c1") == [("user", "SLOW")]
 
 
+async def test_a_send_id_outlives_a_restart_once_the_agent_has_the_message(store, tmp_path):
+    first = ChatRunner(store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run")
+    store.create_chat("c1")
+    await first.send("c1", "SLOWER", "a")
+    await first.send("c1", "held", "b")
+    await first.close()
+    second = ChatRunner(store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run")
+    await second.attach()
+    await second.send("c1", "SLOWER", "a")
+    assert second.queued("c1") == []
+    await second.send("c1", "held", "b")
+    assert [q["text"] for q in second.queued("c1")] == ["held"]
+    await finish(second, "c1")
+    await second.send("c1", "held", "b")
+    assert [text for role, text in roles(store, "c1") if role == "user"] == ["SLOWER", "held"]
+    await second.close(keep=False)
+
+
 async def test_undo_before_any_output_takes_back_the_message(runner, store):
     store.create_chat("c1")
     await runner.send("c1", "HUSH what is a word?")

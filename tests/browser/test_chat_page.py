@@ -19,7 +19,7 @@ async def test_an_answer_shows_live_and_the_working_line_clears(page):
     await expect(page.locator("#working")).to_have_count(0)
 
 
-async def test_send_on_a_slow_link_sends_once_and_a_retry_is_not_a_second_message(page, store):
+async def test_a_send_whose_answer_is_lost_repeats_by_itself_and_shows_once(page, store):
     store.create_chat("c1")
     await page.goto("/chat#c1")
     release = asyncio.Event()
@@ -27,26 +27,71 @@ async def test_send_on_a_slow_link_sends_once_and_a_retry_is_not_a_second_messag
 
     async def lose_the_first_answer(route):
         posts.append(route.request.post_data_json)
-        if len(posts) > 1:
+        if len(posts) == 1:
+            await release.wait()
+            await route.fetch()
+            await route.abort()
+        else:
             await route.continue_()
-            return
-        await route.fetch()
-        await release.wait()
-        await route.abort()
 
     await page.route("**/messages", lose_the_first_answer)
     await send(page, "hello")
-    await expect(page.locator("#send")).to_have_text("Sending…")
-    await page.press("#text", "Enter")
-    await page.press("#text", "Enter")
-    release.set()
-    await expect(page.locator("#banner")).to_contain_text("Press Send to try again")
-    await expect(page.locator("#text")).to_have_value("hello")
-    assert len(posts) == 1
-    await page.click("#send")
+    await expect(page.locator("#outbox .note")).to_have_text("Sending…")
     await expect(page.locator("#text")).to_have_value("")
+    await page.press("#text", "Enter")
+    await send(page, "second")
+    assert len(posts) == 1
+    release.set()
+    await expect(page.locator(".msg.assistant:not(.draft)").last).to_contain_text("second")
+    await expect(page.locator(".msg.user")).to_have_text(["hello", "second"])
+    await expect(page.locator("#banner")).to_be_hidden()
+    assert [p["text"] for p in posts] == ["hello", "hello", "second"]
+    assert posts[0]["id"] == posts[1]["id"] != posts[2]["id"]
+
+
+async def test_the_first_message_shows_while_a_slow_link_makes_the_chat(page):
+    await page.goto("/chat")
+    release = asyncio.Event()
+
+    async def slow(route):
+        if route.request.method == "POST":
+            await release.wait()
+        await route.continue_()
+
+    await page.route("**/api/chats", slow)
+    await send(page, "hello")
+    await expect(page.locator("#outbox .msg")).to_contain_text("hello")
+    await expect(page.locator("#outbox .msg")).to_be_visible()
+    release.set()
     await expect(page.locator(".msg.assistant")).to_have_text("new 1: hello")
-    assert [m["text"] for m in store.chat_messages("c1") if m["role"] == "user"] == ["hello"]
+    await expect(page.locator(".msg.user")).to_have_count(1)
+    await expect(page.locator("#empty")).to_be_hidden()
+
+
+async def test_a_failed_send_returns_to_an_empty_box_and_never_mixes_with_new_text(page, store):
+    store.create_chat("c1")
+    await page.goto("/chat#c1")
+    await expect(page.locator("#state")).to_have_text("New session")
+    release = asyncio.Event()
+
+    async def refuse(route):
+        await release.wait()
+        await route.fulfill(status=409, body="it is stopping")
+
+    await page.route("**/messages", refuse)
+    await send(page, "first")
+    await page.fill("#text", "newer words")
+    release.set()
+    await expect(page.locator("#outbox .note")).to_have_text("Not sent")
+    await expect(page.locator("#text")).to_have_value("newer words")
+    await page.fill("#text", "")
+    await page.click("#outbox button:has-text('Try again')")
+    await expect(page.locator("#text")).to_have_value("first")
+    await expect(page.locator("#outbox .msg")).to_have_count(0)
+    await expect(page.locator("#banner")).to_have_text("it is stopping")
+    await page.unroute("**/messages")
+    await page.press("#text", "Enter")
+    await expect(page.locator(".msg.assistant")).to_have_text("new 1: first")
 
 
 async def test_esc_takes_back_a_message_that_has_no_answer_yet(page):

@@ -376,7 +376,13 @@ async def list_chats(request: web.Request) -> web.Response:
     workspaces = list(dict.fromkeys([*(c["cwd"] for c in chats), default]))[:MAX_WORKSPACES]
     agents = request.app[CHAT].agents()
     return web.json_response(
-        {"cwd": default, "chats": chats, "workspaces": workspaces, "agents": agents}
+        {
+            "cwd": default,
+            "chats": chats,
+            "workspaces": workspaces,
+            "agents": agents,
+            "drops_repeats": True,
+        }
     )
 
 

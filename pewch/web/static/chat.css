@@ -147,6 +147,8 @@ main { display: flex; flex-direction: column; min-height: 0; position: relative;
 .msg.error { color: var(--bad); background: color-mix(in srgb, var(--s-failed) var(--tint), transparent); padding: 8px 12px; border-radius: 8px; }
 .msg.user.queued { background: transparent; border: 1.5px dashed color-mix(in srgb, var(--s-waiting) 55%, transparent); }
 .msg.user.queued .note { display: block; width: fit-content; margin: 6px 0 0 auto; font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 999px; color: var(--s-waiting); background: color-mix(in srgb, var(--s-waiting) var(--tint), transparent); }
+.msg.user .outgoing { white-space: pre-wrap; overflow-wrap: anywhere; }
+.outbox-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .working { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--s-working); }
 .working .dots span { display: inline-block; width: 5px; height: 5px; margin-right: 3px; border-radius: 50%; background: var(--s-working); animation: bounce 1.2s infinite ease-in-out; }
 .working .dots span:nth-child(2) { animation-delay: .15s; }

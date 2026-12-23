@@ -4,9 +4,10 @@ let current = (location.hash.match(/^#(.+)$/) || [])[1] || null;
 let sent = [];
 let recall = { index: -1, draft: "" };
 let held = [];
-let sending = false;
-let unanswered = null; // the last send with no success yet: { key, id }
-const SEND_WAIT_MS = 20_000;
+let returned = null; // the failed message that went back to the box; the same text keeps its id
+let reloadDue = false;
+const SEND_WAIT_MS = 10_000;
+const SEND_FOR_MS = 120_000;
 let background = []; // the current chat's background tasks and agents
 let folder = { cwd: "", fixed: false }; // the folder the header shows, and whether it can change
 let recentFolders = { latest: "", fallback: "" };
@@ -32,6 +33,9 @@ function showError(text) {
   banner.textContent = text || "";
 }
 
+const GATEWAY_ERRORS = [502, 503, 504];
+
+// An error with noAnswer set leaves open whether the server did the work.
 async function api(path, body, waitMs) {
   const options = body === undefined ? {} : {
     method: "POST",
@@ -40,15 +44,19 @@ async function api(path, body, waitMs) {
   };
   if (waitMs) options.signal = AbortSignal.timeout(waitMs);
   let res;
+  let answer;
   try {
     res = await fetch(path, options);
+    answer = await (res.ok ? res.json() : res.text());
   } catch (err) {
     const lost = err.name === "TimeoutError" ? new Error(`no answer in ${waitMs / 1000} s`) : err;
     lost.noAnswer = true;
     throw lost;
   }
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
+  if (res.ok) return answer;
+  const refused = new Error(answer);
+  refused.noAnswer = GATEWAY_ERRORS.includes(res.status);
+  throw refused;
 }
 
 function folderName(path) {
@@ -220,7 +228,7 @@ function followHosts() {
         const { chat, text } = JSON.parse(e.data);
         if (`${name}/${chat}` === current) showDraft(text);
       },
-    }, `/h/${name}/api/events`, false));
+    }, `/h/${name}/api/events`, null));
   }
 }
 
@@ -243,7 +251,7 @@ function loadFar(name) {
     farLoads.set(name, oneAtATime(async () => {
       try {
         const b = await api(`/h/${name}/api/chats`, undefined, FAR_WAIT_MS);
-        farInfo.set(name, { agents: b.agents, workspaces: b.workspaces, cwd: b.cwd });
+        farInfo.set(name, { agents: b.agents, workspaces: b.workspaces, cwd: b.cwd, dropsRepeats: b.drops_repeats });
         farLists.set(name, { chats: b.chats });
       } catch (err) {
         farInfo.delete(name);
@@ -521,13 +529,16 @@ const MAX_LOADED = 300;
 const KEPT = 150;
 
 const loadChat = oneAtATime(async () => {
-  const log = document.getElementById("log");
-  document.getElementById("empty").hidden = Boolean(current);
-  log.hidden = !current;
   if (!current) {
     view = null;
+    statusKey = "";
+    document.getElementById("msgs").replaceChildren();
+    document.getElementById("status").replaceChildren();
+    document.getElementById("older").hidden = true;
+    drawOutbox();
     return;
   }
+  drawOutbox();
   const id = current;
   const shown = view;
   const opened = !shown || shown.id !== id;
@@ -714,6 +725,7 @@ function render({ opened, rebuild, added }) {
   else if (added.length) appendMessages(added);
   markRead();
   drawStatus(chat);
+  drawOutbox();
   showDraft(view.draft);
   if (opened || atBottom || pinBottom) log.scrollTop = log.scrollHeight;
   else if (rebuild) log.scrollTop = top;
@@ -1033,46 +1045,131 @@ document.getElementById("new").addEventListener("click", () => startDraft());
 document.getElementById("back").addEventListener("click", () => showList(true));
 showList(!current);
 
-function setSending(on) {
-  sending = on;
-  const button = document.getElementById("send");
-  button.disabled = on;
-  setText(button, on ? "Sending…" : "Send");
+// A sent message leaves the box at once and waits here until the server has it:
+// { chat, text, files, id, after, before, failed }. Messages go out one at a time, in order.
+let outbox = [];
+let sendLine = Promise.resolve();
+
+// How often the loaded chat shows this message, among the messages after the send and the
+// queue. A count above the one at the send means that the message arrived.
+function timesShown(item) {
+  if (!view || view.id !== item.chat) return 0;
+  const same = (text) => (item.files.length
+    ? item.paths?.every((p) => text.includes(p)) : text.trim() === item.text);
+  return view.messages.filter((m) => m.role === "user" && m.id > item.after && same(m.text)).length
+    + view.chat.queued.filter((q) => same(q.text)).length;
 }
 
-// The same message to the same chat keeps its id until a send succeeds, so the server can
-// drop the repeat of a message whose answer was lost.
-function sendId(...message) {
-  const key = JSON.stringify(message);
-  if (unanswered?.key !== key) unanswered = { key, id: crypto.randomUUID() };
-  return unanswered.id;
+function arrived(item) {
+  return timesShown(item) > item.before;
 }
 
-document.getElementById("composer").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  if (sending) return;
-  const box = document.getElementById("text");
-  const typed = box.value;
-  const text = typed.trim();
-  if (!text && !hasAttached()) return;
-  setSending(true);
-  try {
-    if (!current) current = await newChat();
-    const files = await attachedPaths();
-    const id = sendId(current, text, files);
-    await api(chatUrl(current, "/messages"), { text, files, id }, SEND_WAIT_MS);
-    unanswered = null;
-    if (box.value.startsWith(typed)) box.value = box.value.slice(typed.length);
-    clearAttached();
-    recall = { index: -1, draft: "" };
-    showError("");
-  } catch (err) {
-    showError(err.noAnswer ? `Not confirmed as sent: ${err.message}. Press Send to try again.` : err.message);
-    return;
-  } finally {
-    setSending(false);
+function outboxEl(item) {
+  const label = [item.text, ...item.files.map((f) => f.name)].filter(Boolean).join("\n");
+  return h("div", { class: `msg user queued${item.failed ? " failed" : ""}` },
+    h("div", { class: "outgoing" }, label),
+    h("span", { class: "note" }, item.failed || "Sending…"),
+    item.failed ? h("div", { class: "outbox-actions" },
+      h("button", { type: "button", onclick: () => dropSend(item) }, "Remove"),
+      h("button", { type: "button", onclick: () => queueSend(item) }, "Try again")) : null);
+}
+
+function drawOutbox() {
+  const shown = outbox.filter((i) => i.chat === current && (i.failed || !arrived(i)));
+  document.getElementById("outbox").replaceChildren(...shown.map(outboxEl));
+  const pane = Boolean(current) || shown.length > 0;
+  document.getElementById("empty").hidden = pane;
+  document.getElementById("log").hidden = !pane;
+}
+
+function dropSend(item) {
+  outbox = outbox.filter((i) => i !== item);
+  drawOutbox();
+  if (reloadDue && !outbox.length && !document.getElementById("text").value) location.reload();
+}
+
+// Sends until the server answers. The server drops a repeat of an id that it has. A host
+// with an older pewch does not, so that host gets one try and then a look at the chat.
+async function deliver(item) {
+  const { host } = where(item.chat);
+  const repeat = !host || farInfo.get(host)?.dropsRepeats;
+  const message = { text: item.text, files: item.paths, id: item.id };
+  const end = Date.now() + SEND_FOR_MS;
+  for (let pause = 500; ; pause = Math.min(pause * 2, 5000)) {
+    try {
+      await api(chatUrl(item.chat, "/messages"), message, repeat ? SEND_WAIT_MS : undefined);
+      return;
+    } catch (err) {
+      if (!err.noAnswer) throw err;
+      if (!repeat) {
+        if (item.chat === current) await loadChat().catch(() => {});
+        if (arrived(item)) return;
+        throw Object.assign(new Error(`No answer from ${host}`), { unsure: true });
+      }
+      if (Date.now() > end) throw new Error("No connection");
+    }
+    await new Promise((resolve) => setTimeout(resolve, pause));
   }
-  open(current).catch((err) => showError(err.message));
+}
+
+// A failed message goes back to an empty box. When the box holds newer text, or the message
+// may have arrived, it stays in the chat with a button to try again.
+function sendFailed(item, err) {
+  const box = document.getElementById("text");
+  showError(err.message);
+  if (err.unsure || item.chat !== current || box.value || hasAttached()) {
+    item.failed = err.unsure ? "Not confirmed" : "Not sent";
+    drawOutbox();
+    return;
+  }
+  putBack([item.text]);
+  putBackAttached(item.files);
+  returned = item;
+  dropSend(item);
+}
+
+async function sendNow(item) {
+  try {
+    if (!item.chat) {
+      if (!current) current = await newChat();
+      item.chat = current;
+    }
+    item.paths = await Promise.all(item.files.map((f) => f.upload));
+    await deliver(item);
+  } catch (err) {
+    sendFailed(item, err);
+    return;
+  }
+  showError("");
+  if (item.chat === current) await open(item.chat).catch((err) => showError(err.message));
+  dropSend(item);
+}
+
+function queueSend(item) {
+  item.failed = "";
+  if (!outbox.includes(item)) outbox.push(item);
+  pinBottom = true;
+  drawOutbox();
+  const log = document.getElementById("log");
+  log.scrollTop = log.scrollHeight;
+  sendLine = sendLine.then(() => sendNow(item));
+}
+
+document.getElementById("composer").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const box = document.getElementById("text");
+  const text = box.value.trim();
+  if (!text && !hasAttached()) return;
+  const files = takeAttached();
+  const again = returned && returned.chat === current && returned.text === text
+    && returned.files.length === files.length && returned.files.every((f, i) => f === files[i]);
+  const item = { chat: current, text, files, id: again ? returned.id : crypto.randomUUID(), after: view?.messages.at(-1)?.id || 0, before: 0, failed: "" };
+  item.before = timesShown(item);
+  returned = null;
+  box.value = "";
+  recall = { index: -1, draft: "" };
+  showError("");
+  queueSend(item);
 });
 
 // Up and Down walk through the messages sent in this chat, as in a terminal. They act only
@@ -1138,7 +1235,7 @@ async function takeBack(id) {
 }
 
 function putBack(texts) {
-  unanswered = null;
+  returned = null;
   const box = document.getElementById("text");
   box.value = [...texts, box.value].filter(Boolean).join("\n\n");
   box.focus();
@@ -1184,6 +1281,9 @@ liveEvents({
     const { chat, text } = JSON.parse(e.data);
     if (chat === current) showDraft(text);
   },
+}, "/api/events", () => {
+  if (outbox.length) reloadDue = true;
+  else location.reload();
 });
 refresh();
 loadHosts().then(refresh, () => {});

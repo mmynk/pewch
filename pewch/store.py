@@ -7,7 +7,7 @@ import re
 import sqlite3
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, fields
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -60,7 +60,15 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     text TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_messages_by_chat ON chat_messages (chat_id, id);
+CREATE TABLE IF NOT EXISTS chat_sends (
+    chat_id TEXT NOT NULL,
+    send_id TEXT NOT NULL,
+    at TEXT NOT NULL,
+    PRIMARY KEY (chat_id, send_id)
+);
 """
+
+SENDS_KEPT = timedelta(days=1)
 
 # Messages that another agent wrote, which Claude Code shows in the user role.
 MACHINE_TEXT = (
@@ -342,6 +350,7 @@ class Store:
     def delete_chat(self, chat_id: str) -> None:
         with self._transaction():
             self._db.execute("DELETE FROM chat_messages WHERE chat_id = ?", (chat_id,))
+            self._db.execute("DELETE FROM chat_sends WHERE chat_id = ?", (chat_id,))
             self._db.execute("DELETE FROM chats WHERE id = ?", (chat_id,))
             self._bump()
         self._notify_if(True)
@@ -496,6 +505,22 @@ class Store:
         self._notify_if(True)
         assert message_id is not None
         return message_id
+
+    def add_send(self, chat_id: str, send_id: str) -> None:
+        """Records that the agent has the message that a page sent under this id."""
+        old = (datetime.now(UTC) - SENDS_KEPT).isoformat(timespec="seconds")
+        with self._transaction():
+            self._db.execute("DELETE FROM chat_sends WHERE at < ?", (old,))
+            self._db.execute(
+                "INSERT OR IGNORE INTO chat_sends (chat_id, send_id, at) VALUES (?, ?, ?)",
+                (chat_id, send_id, now()),
+            )
+
+    def has_send(self, chat_id: str, send_id: str) -> bool:
+        row = self._db.execute(
+            "SELECT 1 FROM chat_sends WHERE chat_id = ? AND send_id = ?", (chat_id, send_id)
+        ).fetchone()
+        return row is not None
 
     def delete_chat_message(self, chat_id: str, message_id: int) -> bool:
         with self._transaction():
