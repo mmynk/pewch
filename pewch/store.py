@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, fields
@@ -60,6 +61,45 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 );
 CREATE INDEX IF NOT EXISTS chat_messages_by_chat ON chat_messages (chat_id, id);
 """
+
+# Messages that another agent wrote, which Claude Code shows in the user role.
+MACHINE_TEXT = (
+    "<task-notification*",
+    "<agent-message*",
+    "<cross-session-message*",
+    "<teammate-message*",
+    "<agent-prompt*",
+    "Another Claude session sent a message:*",
+)
+
+
+def _searchable(row: str = "") -> str:
+    """The SQL test for a message that search covers: what the person and the agent wrote."""
+    machine = " OR ".join(f"{row}text GLOB '{pattern}'" for pattern in MACHINE_TEXT)
+    return f"({row}role = 'assistant' OR ({row}role = 'user' AND NOT ({machine})))"
+
+
+# The index keeps no copy of the text, and the prefix lists keep a search for one to three
+# letters fast. The view, both triggers and the rebuild must cover the same rows, or the index
+# and the messages stop matching.
+SEARCH_SCHEMA = (
+    f"CREATE VIEW chat_searchable AS SELECT id, text FROM chat_messages WHERE {_searchable()}",
+    "CREATE VIRTUAL TABLE chat_search USING fts5("
+    "text, content='chat_searchable', content_rowid='id', prefix='1 2 3')",
+    "CREATE TRIGGER chat_search_add AFTER INSERT ON chat_messages"
+    f" WHEN {_searchable('new.')} BEGIN"
+    " INSERT INTO chat_search (rowid, text) VALUES (new.id, new.text); END",
+    "CREATE TRIGGER chat_search_remove AFTER DELETE ON chat_messages"
+    f" WHEN {_searchable('old.')} BEGIN"
+    " INSERT INTO chat_search (chat_search, rowid, text) VALUES ('delete', old.id, old.text);"
+    " END",
+    "INSERT INTO chat_search (chat_search) VALUES ('rebuild')",
+)
+SEARCH_DEPTH = 1000
+"""How many of the newest matching messages a search looks at, which bounds its time."""
+MAX_FOUND_CHATS = 30
+HITS_PER_CHAT = 3
+HIT_START, HIT_END = "\x02", "\x03"
 
 TASK_FIELDS = frozenset(f.name for f in fields(Task))
 CHAT_ROLES = ("user", "assistant", "tool", "error")
@@ -144,6 +184,7 @@ class Store:
                 "UPDATE chats SET read_id = (SELECT COALESCE(MAX(id), 0) FROM chat_messages m"
                 " WHERE m.chat_id = chats.id)"
             )
+        self._add_search()
         self._listeners: list[Callable[[int], None]] = []
 
     def close(self) -> None:
@@ -156,6 +197,15 @@ class Store:
         for name in added:
             self._db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {columns[name]}")
         return added
+
+    def _add_search(self) -> None:
+        """Builds the search index once, in one transaction, so it never misses a message."""
+        with self._transaction():
+            if not self._db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name = 'chat_search'"
+            ).fetchone():
+                for statement in SEARCH_SCHEMA:
+                    self._db.execute(statement)
 
     def on_change(self, listener: Callable[[int], None]) -> None:
         self._listeners.append(listener)
@@ -342,6 +392,60 @@ class Store:
             (*args, -1 if limit is None else limit),
         ).fetchall()
         return [{"id": i, "at": at, "role": role, "text": text} for i, at, role, text in rows[::-1]]
+
+    def search_chats(self, query: str) -> list[dict[str, Any]]:
+        """The chats whose title or messages hold every word of the query, or a longer word
+        that starts with it. Title matches come first, then the newest message. Each chat has
+        its newest hits, as text parts where every second part is a match."""
+        words = query.replace("\0", " ").split()
+        if not any(c.isalnum() for c in query):
+            return []
+        match = " ".join('"' + word.replace('"', '""') + '"*' for word in words)
+        chats = {
+            chat_id: {
+                "id": chat_id,
+                "title": title or "New chat",
+                "harness": harness,
+                "updated_at": updated_at,
+            }
+            for chat_id, title, harness, updated_at in self._db.execute(
+                "SELECT id, title, harness, updated_at FROM chats ORDER BY asked_at DESC"
+            )
+        }
+        found: dict[str, list[int]] = {
+            chat_id: []
+            for chat_id, chat in chats.items()
+            if all(word.casefold() in chat["title"].casefold() for word in words)
+        }
+        for message_id, chat_id in self._db.execute(
+            "SELECT m.id, m.chat_id FROM (SELECT rowid AS id FROM chat_search"
+            " WHERE chat_search MATCH ? ORDER BY rowid DESC LIMIT ?) hit"
+            " JOIN chat_messages m ON m.id = hit.id ORDER BY m.id DESC",
+            (match, SEARCH_DEPTH),
+        ):
+            hits = found.setdefault(chat_id, [])
+            if len(hits) < HITS_PER_CHAT:
+                hits.append(message_id)
+        shown = list(found.items())[:MAX_FOUND_CHATS]
+        snippets = self._snippets(match, [hit for _, hits in shown for hit in hits])
+        return [
+            {**chats[chat_id], "hits": [{"id": hit, "parts": snippets[hit]} for hit in hits]}
+            for chat_id, hits in shown
+        ]
+
+    def _snippets(self, match: str, message_ids: list[int]) -> dict[int, list[str]]:
+        """Reads every snippet in one pass, because each new pass repeats the whole match. The
+        plus keeps SQLite from turning the list of ids into one pass for each id."""
+        rows = self._db.execute(
+            "SELECT rowid, snippet(chat_search, 0, ?, ?, '…', 16) FROM chat_search"
+            " WHERE chat_search MATCH ? AND rowid >= ?"
+            " AND +rowid IN (SELECT value FROM json_each(?))",
+            (HIT_START, HIT_END, match, min(message_ids, default=0), json.dumps(message_ids)),
+        )
+        return {
+            message_id: re.split(f"[{HIT_START}{HIT_END}]", re.sub(r"\s+", " ", snippet))
+            for message_id, snippet in rows
+        }
 
     def has_messages(self, chat_id: str) -> bool:
         row = self._db.execute(
