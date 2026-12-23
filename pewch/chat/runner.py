@@ -22,7 +22,7 @@ import signal
 import subprocess
 from collections import deque
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import astuple, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -143,6 +143,13 @@ def _read_int(path: Path) -> int | None:
         return None
 
 
+@dataclass(frozen=True)
+class _Held:
+    id: str
+    text: str
+    send_id: str | None = None
+
+
 @dataclass
 class _Live:
     harness: Harness
@@ -167,9 +174,9 @@ class _Live:
     draft: str = ""
     draft_due: bool = False
     turn_error: str = ""
-    held: list[tuple[str, str]] = field(default_factory=list)
-    """Messages sent during a turn that Claude does not have yet, as (id, text). The user can
-    still cancel them. They go to Claude when it starts its next tool, or when the turn ends."""
+    held: list[_Held] = field(default_factory=list)
+    """Messages sent during a turn that Claude does not have yet. The user can still cancel
+    them. They go to Claude when it starts its next tool, or when the turn ends."""
     unread: deque[str | None] = field(default_factory=deque)
     """One entry per message from the user that Claude has not read yet. A message sent during
     a turn keeps its text here, and goes into the chat when Claude reads it; any other entry is
@@ -199,8 +206,16 @@ class _Live:
         return bool(self.tasks) or self.scheduled
 
     def save(self) -> None:
-        """Keeps what a later runner needs to go on: the read position and the work that runs."""
-        state = {"offset": self.offset, "tasks": self.tasks, "scheduled": self.scheduled}
+        """Keeps what a later runner needs to go on: the read position, the work that runs and
+        the messages that Claude has not read."""
+        state = {
+            "offset": self.offset,
+            "tasks": self.tasks,
+            "scheduled": self.scheduled,
+            "held": [astuple(h) for h in self.held],
+            "unread": list(self.unread),
+            "sent_id": self.sent_id,
+        }
         _write_atomic(self.folder / "state.json", json.dumps(state))
 
     def disarm(self, name: str) -> None:
@@ -232,7 +247,6 @@ class ChatRunner:
         self._live_listeners: list[Callable[[str], None]] = []
         self._requests = 0
         self._queue_ids = 0
-        self._held_sends: dict[tuple[str, str], str] = {}
         self._starting = asyncio.Lock()
 
     @property
@@ -271,7 +285,7 @@ class ChatRunner:
         if live is None or not live.busy:
             return []
         sent = [{"id": None, "text": t, "cancellable": False} for t in live.unread if t]
-        held = [{"id": i, "text": t, "cancellable": True} for i, t in live.held]
+        held = [{"id": h.id, "text": h.text, "cancellable": True} for h in live.held]
         return sent + held
 
     def cancel_queued(self, chat_id: str, queue_id: str | None = None) -> list[str]:
@@ -279,11 +293,19 @@ class ChatRunner:
         live = self._live.get(chat_id)
         if live is None:
             return []
-        taken = [t for i, t in live.held if queue_id in (None, i)]
-        live.held = [(i, t) for i, t in live.held if queue_id not in (None, i)]
+        taken = [h for h in live.held if queue_id in (None, h.id)]
         if taken:
+            live.held = [h for h in live.held if h not in taken]
+            self._settle_sends(chat_id, taken)
+            live.save()
             self._notify_live(chat_id)
-        return taken
+        return [h.text for h in taken]
+
+    def _settle_sends(self, chat_id: str, held: list[_Held]) -> None:
+        """A late repeat of these messages does nothing, although they left the queue."""
+        for message in held:
+            if message.send_id:
+                self._store.add_send(chat_id, message.send_id)
 
     def on_live(self, listener: Callable[[str], None]) -> None:
         """Calls listener(chat_id) when a message joins the queue of a busy chat."""
@@ -299,8 +321,7 @@ class ChatRunner:
 
     async def send(self, chat_id: str, text: str, send_id: str | None = None) -> None:
         """Gives the message to the agent, or holds it while a turn runs. A repeat of an
-        accepted send_id does nothing, so a page that got no answer can send again. The id of
-        a held message is stored only when the agent gets it, because a restart drops both."""
+        accepted send_id does nothing, so a page that got no answer can send again."""
         chat = self._store.chat(chat_id)
         if chat is None:
             raise ChatError("no such chat")
@@ -310,11 +331,12 @@ class ChatRunner:
         if len(text) > MAX_TEXT:
             raise ChatError(f"the message is longer than {MAX_TEXT} characters")
         async with self._starting:
+            live = self._live.get(chat_id)
             if send_id and (
-                (chat_id, send_id) in self._held_sends or self._store.has_send(chat_id, send_id)
+                self._store.has_send(chat_id, send_id)
+                or (live and any(h.send_id == send_id for h in live.held))
             ):
                 return
-            live = self._live.get(chat_id)
             if live and live.busy and live.stopping:
                 raise ChatError(f"{live.harness.label} is stopping; send it when it has stopped")
             if live and live.reader and live.closing:
@@ -325,9 +347,8 @@ class ChatRunner:
             live.disarm("idle")
             if live.busy:
                 self._queue_ids += 1
-                if send_id:
-                    self._held_sends[chat_id, send_id] = f"q{self._queue_ids}"
-                live.held.append((f"q{self._queue_ids}", text))
+                live.held.append(_Held(f"q{self._queue_ids}", text, send_id))
+                live.save()
                 self._store.mark_asked(chat_id)
                 self._notify_live(chat_id)
                 return
@@ -338,6 +359,7 @@ class ChatRunner:
         live.sent_id = self._store.add_chat_message(chat_id, "user", text)
         self._store.set_chat_state(chat_id, "running")
         self._write(live, live.harness.user(text))
+        live.save()
 
     async def end(self, chat_id: str) -> None:
         """Ends the chat's process, with its turn and background work, and waits for it."""
@@ -359,7 +381,9 @@ class ChatRunner:
         live = self._live.get(chat_id)
         if live is None or not live.busy or live.stopping:
             return None
+        self._settle_sends(chat_id, live.held)
         live.held.clear()
+        live.save()
         live.stopping = True
         self._requests += 1
         live.arm("stop", STOP_GRACE_S, lambda: self._kill(live))
@@ -432,7 +456,11 @@ class ChatRunner:
                 offset=int(saved.get("offset", 0)),
                 tasks=dict(saved.get("tasks") or {}),
                 scheduled=bool(saved.get("scheduled", False)),
+                held=[_Held(*h) for h in saved.get("held", [])],
+                unread=deque(saved.get("unread", [])),
+                sent_id=saved.get("sent_id"),
             )
+            self._queue_ids = max([self._queue_ids, *(int(h.id[1:]) for h in live.held)])
             if chat["state"] == "running" and proc.alive:
                 self._begin_turn(live)
             elif proc.alive:
@@ -609,6 +637,12 @@ class ChatRunner:
             )
         shutil.rmtree(live.folder, ignore_errors=True)
         live.settle_undo(None)
+        lost = [t for t in live.unread if t is not None] + [h.text for h in live.held]
+        for text in lost:
+            self._store.add_chat_message(chat_id, "user", text, asked=False)
+        self._settle_sends(chat_id, live.held)
+        if lost and not live.busy:
+            self._fail(chat_id, f"{live.harness.label} stopped before it read the last message.")
         if live.busy:
             live.busy = False
             self._set_draft(chat_id, live, "")
@@ -793,14 +827,12 @@ class ChatRunner:
     def _deliver_held(self, chat_id: str, live: _Live) -> None:
         if not live.held:
             return
-        for _, text in live.held:
-            live.unread.append(text)
-            self._write(live, live.harness.user(text))
-        for (chat, send_id), queue_id in list(self._held_sends.items()):
-            if chat == chat_id and any(queue_id == held_id for held_id, _ in live.held):
-                del self._held_sends[chat, send_id]
-                self._store.add_send(chat_id, send_id)
+        for message in live.held:
+            live.unread.append(message.text)
+            self._write(live, live.harness.user(message.text))
+        self._settle_sends(chat_id, live.held)
         live.held.clear()
+        live.save()
         self._notify_live(chat_id)
 
     def _notify_live(self, chat_id: str) -> None:

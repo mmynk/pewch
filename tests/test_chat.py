@@ -160,22 +160,49 @@ async def test_a_repeated_send_id_gives_one_message(runner, store):
     assert roles(store, "c1") == [("user", "SLOW")]
 
 
-async def test_a_send_id_outlives_a_restart_once_the_agent_has_the_message(store, tmp_path):
+async def test_messages_that_claude_has_not_read_outlive_a_restart(store, tmp_path):
     first = ChatRunner(store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run")
     store.create_chat("c1")
     await first.send("c1", "SLOWER", "a")
     await first.send("c1", "held", "b")
+    await first.send("c1", "cancelled", "c")
+    assert first.cancel_queued("c1", "q2") == ["cancelled"]
     await first.close()
     second = ChatRunner(store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run")
     await second.attach()
-    await second.send("c1", "SLOWER", "a")
-    assert second.queued("c1") == []
-    await second.send("c1", "held", "b")
     assert [q["text"] for q in second.queued("c1")] == ["held"]
+    for text, send_id in (("SLOWER", "a"), ("held", "b"), ("cancelled", "c")):
+        await second.send("c1", text, send_id)
+    assert [(q["id"], q["text"]) for q in second.queued("c1")] == [("q1", "held")]
+    await second.send("c1", "newer", "d")
+    assert [q["id"] for q in second.queued("c1")] == ["q1", "q2"]
     await finish(second, "c1")
     await second.send("c1", "held", "b")
-    assert [text for role, text in roles(store, "c1") if role == "user"] == ["SLOWER", "held"]
+    users = [text for role, text in roles(store, "c1") if role == "user"]
+    assert users == ["SLOWER", "held", "newer"]
     await second.close(keep=False)
+
+
+async def test_a_message_that_claude_never_read_stays_in_the_chat_when_claude_dies(store, tmp_path):
+    first = ChatRunner(store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run")
+    store.create_chat("c1")
+    await first.send("c1", "SLOWER")
+    await until(lambda: first.draft("c1"), "the first words")
+    await first.send("c1", "held")
+    pid = first._live["c1"].proc.pid
+    await first.close()
+    os.killpg(pid, signal.SIGKILL)
+    await until(lambda: not os.path.exists(f"/proc/{pid}"), "the exit")
+    second = ChatRunner(store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run")
+    await second.attach()
+    await until(lambda: not second.owns("c1"), "the end of the old process")
+    assert roles(store, "c1") == [
+        ("user", "SLOWER"),
+        ("tool", "Read /x/note.txt"),
+        ("user", "held"),
+        ("error", "Claude stopped before it read the last message."),
+    ]
+    assert store.chat("c1")["state"] != "running"
 
 
 async def test_undo_before_any_output_takes_back_the_message(runner, store):
