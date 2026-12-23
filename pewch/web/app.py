@@ -380,6 +380,14 @@ async def list_chats(request: web.Request) -> web.Response:
     )
 
 
+async def search_chats(request: web.Request) -> web.Response:
+    results = [
+        {**chat, "agent": request.app[CHAT].label(chat["harness"])}
+        for chat in request.app[STORE].search_chats(request.query.get("q", "")[:200])
+    ]
+    return web.json_response({"results": results})
+
+
 async def _json_object(request: web.Request) -> dict[str, Any]:
     try:
         body = await request.json() if request.can_read_body else {}
@@ -702,6 +710,7 @@ def create_app(
     app.router.add_post("/api/refresh", post_refresh)
     app.router.add_get("/chat", chat_page)
     app.router.add_get("/api/chats", list_chats)
+    app.router.add_get("/api/search", search_chats)
     app.router.add_get("/api/folders", list_folders)
     app.router.add_post("/api/chats", create_chat)
     app.router.add_get("/api/chats/{chat_id}", get_chat)

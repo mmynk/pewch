@@ -122,6 +122,11 @@ CHAT_COLUMNS = (
 UNREAD_KINDS = {2: "problem", 1: "reply"}
 
 
+def _plain(text: str) -> str:
+    """One line of text without the Markdown marks for bold, code and tables."""
+    return re.sub(r"[\s|]+", " ", re.sub(r"[*`]+", "", text))
+
+
 def first_line(text: str) -> str:
     """The title that a chat takes from its first message until the agent names it."""
     return text.strip().splitlines()[0][:80] if text.strip() else ""
@@ -437,13 +442,13 @@ class Store:
         """Reads every snippet in one pass, because each new pass repeats the whole match. The
         plus keeps SQLite from turning the list of ids into one pass for each id."""
         rows = self._db.execute(
-            "SELECT rowid, snippet(chat_search, 0, ?, ?, '…', 16) FROM chat_search"
+            "SELECT rowid, snippet(chat_search, 0, ?, ?, '…', 12) FROM chat_search"
             " WHERE chat_search MATCH ? AND rowid >= ?"
             " AND +rowid IN (SELECT value FROM json_each(?))",
             (HIT_START, HIT_END, match, min(message_ids, default=0), json.dumps(message_ids)),
         )
         return {
-            message_id: re.split(f"[{HIT_START}{HIT_END}]", re.sub(r"\s+", " ", snippet))
+            message_id: re.split(f"[{HIT_START}{HIT_END}]", _plain(snippet))
             for message_id, snippet in rows
         }
 

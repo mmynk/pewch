@@ -192,3 +192,40 @@ async def test_the_picker_lists_the_folders_of_the_chosen_host(page, tmp_path):
     await page.fill("#text", "WHERE")
     await page.press("#text", "Enter")
     await expect(page.locator(".msg.assistant")).to_have_text(f"new 1: {tmp_path}/far/only-far")
+
+
+async def test_search_finds_chats_on_each_host_and_opens_one(page, store, far):
+    store.create_chat("c1", title="near chat")
+    store.add_chat_message("c1", "user", "plan the <b>holiday</b> forecast")
+    far.create_chat("f1", title="far chat")
+    far.add_chat_message("f1", "assistant", "the holidays are in")
+    far.create_chat("f2", title="another")
+    await page.goto("/chat")
+    await expect(page.locator("#far li")).to_have_count(2)
+    await page.fill("#search", "holi")
+    await expect(page.locator("#found h2")).to_have_text(["Chats on this host", "Chats on far"])
+    await expect(page.locator("#found .title")).to_have_text(["near chat", "far chat"])
+    await expect(page.locator("#found .hit")).to_have_text(
+        ["plan the <b>holiday</b> forecast", "the holidays are in"]
+    )
+    await expect(page.locator("#found mark")).to_have_text(["holiday", "holidays"])
+    await expect(page.locator("#lists")).to_be_hidden()
+    await page.click("#found li >> text=far chat")
+    await expect(page).to_have_url("/chat#far/f1")
+    await expect(page.locator(".msg.assistant")).to_have_text("the holidays are in")
+    await expect(page.locator("#found li.on .title")).to_have_text("far chat")
+    await page.press("#search", "Escape")
+    await expect(page.locator("#lists")).to_be_visible()
+    await expect(page.locator("#found")).to_be_hidden()
+
+
+async def test_a_host_that_cannot_search_says_so_beside_the_other_results(page, store, far):
+    store.create_chat("c1", title="near chat")
+    await page.route("**/h/far/api/search*", lambda r: r.fulfill(status=502, body="far is away"))
+    await page.goto("/chat")
+    await expect(page.locator("#far h2")).to_have_count(1)
+    await page.fill("#search", "near")
+    await expect(page.locator("#found .title")).to_have_text(["near chat"])
+    await expect(page.locator("#found p")).to_have_text("Cannot search far: far is away")
+    await page.fill("#search", "nothing")
+    await expect(page.locator("#found p").first).to_have_text("No chat matches.")

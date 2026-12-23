@@ -50,6 +50,12 @@ def test_search_covers_only_what_the_person_and_the_agent_wrote(store):
     check_index(store)
 
 
+def test_a_snippet_drops_markdown_marks_and_line_breaks(store):
+    store.create_chat("c1", title="t")
+    store.add_chat_message("c1", "assistant", "| **Holiday** | `run_all` |\n\nis next")
+    assert found(store, "holiday") == [("c1", [[" ", "Holiday", " run_all is next"]])]
+
+
 @pytest.mark.parametrize("query", ["", "  ", "--", '"', "*", "\0"])
 def test_a_query_without_a_word_finds_nothing(store, query):
     store.create_chat("c1", title='a -- "b" *')

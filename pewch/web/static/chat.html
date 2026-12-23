@@ -30,6 +30,9 @@
   <aside>
     <button id="new" class="primary" type="button">New chat</button>
     <button id="notify" class="link small" type="button" hidden></button>
+    <input id="search" class="search" type="search" placeholder="Search chats" aria-label="Search chats" autocomplete="off" spellcheck="false">
+    <div id="found" hidden></div>
+    <div id="lists">
     <h2><span id="here">Chats here</span><button id="new-here" class="add" type="button" hidden></button></h2>
     <ol id="chats" class="chats"></ol>
     <div id="archive-here"></div>
@@ -39,6 +42,7 @@
       <p id="sessions-error" class="mute small" hidden></p>
       <ol id="sessions"></ol>
     </details>
+    </div>
   </aside>
   <main>
     <div id="empty" class="start">
@@ -82,6 +86,7 @@
 <script src="/static/steps.js"></script>
 <script src="/static/chat.js"></script>
 <script src="/static/picker.js"></script>
+<script src="/static/search.js"></script>
 <script src="/static/copy.js"></script>
 <script src="/static/attach.js"></script>
 </body>

@@ -8,6 +8,7 @@ back later, and find each chat where you left it.
 - Continue or branch any Claude Code session from that machine, including one you started in a
   terminal.
 - One page shows several machines: each runs its own pewch, and one of them collects the rest.
+- Search the titles and messages of your chats, on every connected machine.
 - Background tasks and agents, attachments, queued messages and browser notifications.
 - An optional task table that plugins fill from your own tools.
 
