@@ -50,6 +50,7 @@ log = logging.getLogger(__name__)
 
 MAX_TEXT = 20_000
 MAX_LIVE = 4
+KEPT_SEND_IDS = 500
 STDERR_TAIL = 2_000
 LINE_LIMIT = 16 * 1024 * 1024
 READ_EVERY_S = 0.05
@@ -232,6 +233,7 @@ class ChatRunner:
         self._live_listeners: list[Callable[[str], None]] = []
         self._requests = 0
         self._queue_ids = 0
+        self._accepted: deque[tuple[str, str]] = deque(maxlen=KEPT_SEND_IDS)
         self._starting = asyncio.Lock()
 
     @property
@@ -296,7 +298,9 @@ class ChatRunner:
         live = self._live.get(chat_id)
         return live.draft if live else ""
 
-    async def send(self, chat_id: str, text: str) -> None:
+    async def send(self, chat_id: str, text: str, send_id: str | None = None) -> None:
+        """Gives the message to the agent, or holds it while a turn runs. A repeat of an
+        accepted send_id does nothing, so a page that got no answer can send again."""
         chat = self._store.chat(chat_id)
         if chat is None:
             raise ChatError("no such chat")
@@ -306,6 +310,8 @@ class ChatRunner:
         if len(text) > MAX_TEXT:
             raise ChatError(f"the message is longer than {MAX_TEXT} characters")
         async with self._starting:
+            if send_id and (chat_id, send_id) in self._accepted:
+                return
             live = self._live.get(chat_id)
             if live and live.busy and live.stopping:
                 raise ChatError(f"{live.harness.label} is stopping; send it when it has stopped")
@@ -315,6 +321,8 @@ class ChatRunner:
             if live is None:
                 live = await self._start(self._store.chat(chat_id) or chat)
             live.disarm("idle")
+            if send_id:
+                self._accepted.append((chat_id, send_id))
             if live.busy:
                 self._queue_ids += 1
                 live.held.append((f"q{self._queue_ids}", text))

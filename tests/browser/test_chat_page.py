@@ -1,3 +1,4 @@
+import asyncio
 import re
 from datetime import UTC, datetime, timedelta
 
@@ -16,6 +17,36 @@ async def test_an_answer_shows_live_and_the_working_line_clears(page):
     await send(page, "hello")
     await expect(page.locator(".msg.assistant")).to_have_text("new 1: hello")
     await expect(page.locator("#working")).to_have_count(0)
+
+
+async def test_send_on_a_slow_link_sends_once_and_a_retry_is_not_a_second_message(page, store):
+    store.create_chat("c1")
+    await page.goto("/chat#c1")
+    release = asyncio.Event()
+    posts = []
+
+    async def lose_the_first_answer(route):
+        posts.append(route.request.post_data_json)
+        if len(posts) > 1:
+            await route.continue_()
+            return
+        await route.fetch()
+        await release.wait()
+        await route.abort()
+
+    await page.route("**/messages", lose_the_first_answer)
+    await send(page, "hello")
+    await expect(page.locator("#send")).to_have_text("Sending…")
+    await page.press("#text", "Enter")
+    await page.press("#text", "Enter")
+    release.set()
+    await expect(page.locator("#banner")).to_contain_text("Press Send to try again")
+    await expect(page.locator("#text")).to_have_value("hello")
+    assert len(posts) == 1
+    await page.click("#send")
+    await expect(page.locator("#text")).to_have_value("")
+    await expect(page.locator(".msg.assistant")).to_have_text("new 1: hello")
+    assert [m["text"] for m in store.chat_messages("c1") if m["role"] == "user"] == ["hello"]
 
 
 async def test_esc_takes_back_a_message_that_has_no_answer_yet(page):

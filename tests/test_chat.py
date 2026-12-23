@@ -151,6 +151,15 @@ async def test_stop_interrupts_the_turn_and_keeps_the_process(runner, store):
     assert roles(store, "c1")[-1] == ("assistant", "new 2: after")
 
 
+async def test_a_repeated_send_id_gives_one_message(runner, store):
+    store.create_chat("c1")
+    await asyncio.gather(*(runner.send("c1", "SLOW", "a") for _ in range(3)))
+    await runner.send("c1", "next", "b")
+    await runner.send("c1", "next", "b")
+    assert [q["text"] for q in runner.queued("c1") if q["cancellable"]] == ["next"]
+    assert roles(store, "c1") == [("user", "SLOW")]
+
+
 async def test_undo_before_any_output_takes_back_the_message(runner, store):
     store.create_chat("c1")
     await runner.send("c1", "HUSH what is a word?")

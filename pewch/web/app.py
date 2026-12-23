@@ -19,7 +19,7 @@ from aiohttp import web
 
 from ..agents.sessions import LiveListError, Sessions, history, title
 from ..chat.message_parts import user_parts
-from ..chat.runner import LIVE_ELSEWHERE, ChatError, ChatRunner
+from ..chat.runner import LIVE_ELSEWHERE, SAFE_NAME, ChatError, ChatRunner
 from ..chat.uploads import MAX_BYTES, UploadError, Uploads, with_files
 from ..hosts.hub import Hosts
 from ..markup import safe_html
@@ -543,12 +543,15 @@ async def post_chat_message(request: web.Request) -> web.Response:
     files = body.get("files", []) if isinstance(body, dict) else None
     if not isinstance(text, str) or not isinstance(files, list):
         raise web.HTTPBadRequest(text='body must be {"text": "...", "files": ["<path>"]}')
+    send_id = body.get("id")
+    if send_id is not None and not (isinstance(send_id, str) and SAFE_NAME.fullmatch(send_id)):
+        raise web.HTTPBadRequest(text="id must be 1 to 64 letters, digits or dashes")
     uploads = request.app[UPLOADS]
     if not all(isinstance(f, str) and uploads.owns(chat["id"], f) for f in files):
         raise web.HTTPBadRequest(text="a file is not attached to this chat")
     text = with_files(text, files)
     try:
-        await request.app[CHAT].send(chat["id"], text)
+        await request.app[CHAT].send(chat["id"], text, send_id)
     except ChatError as err:
         raise web.HTTPConflict(text=str(err)) from None
     return web.json_response({"queued": True}, status=202)

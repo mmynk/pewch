@@ -4,6 +4,9 @@ let current = (location.hash.match(/^#(.+)$/) || [])[1] || null;
 let sent = [];
 let recall = { index: -1, draft: "" };
 let held = [];
+let sending = false;
+let unanswered = null; // the last send with no success yet: { key, id }
+const SEND_WAIT_MS = 20_000;
 let background = []; // the current chat's background tasks and agents
 let folder = { cwd: "", fixed: false }; // the folder the header shows, and whether it can change
 let recentFolders = { latest: "", fallback: "" };
@@ -40,8 +43,9 @@ async function api(path, body, waitMs) {
   try {
     res = await fetch(path, options);
   } catch (err) {
-    if (err.name === "TimeoutError") throw new Error(`no answer in ${waitMs / 1000} s`);
-    throw err;
+    const lost = err.name === "TimeoutError" ? new Error(`no answer in ${waitMs / 1000} s`) : err;
+    lost.noAnswer = true;
+    throw lost;
   }
   if (!res.ok) throw new Error(await res.text());
   return res.json();
@@ -1029,23 +1033,46 @@ document.getElementById("new").addEventListener("click", () => startDraft());
 document.getElementById("back").addEventListener("click", () => showList(true));
 showList(!current);
 
+function setSending(on) {
+  sending = on;
+  const button = document.getElementById("send");
+  button.disabled = on;
+  setText(button, on ? "Sending…" : "Send");
+}
+
+// The same message to the same chat keeps its id until a send succeeds, so the server can
+// drop the repeat of a message whose answer was lost.
+function sendId(...message) {
+  const key = JSON.stringify(message);
+  if (unanswered?.key !== key) unanswered = { key, id: crypto.randomUUID() };
+  return unanswered.id;
+}
+
 document.getElementById("composer").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (sending) return;
   const box = document.getElementById("text");
-  const text = box.value.trim();
+  const typed = box.value;
+  const text = typed.trim();
   if (!text && !hasAttached()) return;
+  setSending(true);
   try {
     if (!current) current = await newChat();
     const files = await attachedPaths();
-    await api(chatUrl(current, "/messages"), { text, files });
-    box.value = "";
+    const id = sendId(current, text, files);
+    await api(chatUrl(current, "/messages"), { text, files, id }, SEND_WAIT_MS);
+    unanswered = null;
+    if (box.value.startsWith(typed)) box.value = box.value.slice(typed.length);
     clearAttached();
     recall = { index: -1, draft: "" };
     showError("");
-    await open(current);
   } catch (err) {
-    showError(err.message);
+    showError(err.noAnswer ? `Not confirmed as sent: ${err.message}. Press Send to try again.` : err.message);
+    return;
+  } finally {
+    setSending(false);
   }
+  open(current).catch((err) => showError(err.message));
 });
 
 // Up and Down walk through the messages sent in this chat, as in a terminal. They act only
@@ -1111,6 +1138,7 @@ async function takeBack(id) {
 }
 
 function putBack(texts) {
+  unanswered = null;
   const box = document.getElementById("text");
   box.value = [...texts, box.value].filter(Boolean).join("\n\n");
   box.focus();

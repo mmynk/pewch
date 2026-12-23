@@ -226,6 +226,8 @@ async def test_chat_message_needs_text_and_a_known_chat(client):
     chat_id = (await (await client.post("/api/chats", data="{}", headers=JSON)).json())["id"]
     assert (await client.post(f"/api/chats/{chat_id}/messages", json={"x": 1})).status == 400
     assert (await client.post(f"/api/chats/{chat_id}/messages", json={"text": " "})).status == 409
+    bad_id = {"text": "hi", "id": "a b"}
+    assert (await client.post(f"/api/chats/{chat_id}/messages", json=bad_id)).status == 400
 
 
 async def test_chat_write_from_another_site_is_refused(client):
