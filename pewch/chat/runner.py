@@ -170,7 +170,6 @@ class _Live:
     busy: bool = False
     stopping: bool = False
     closing: bool = False
-    end_reason: str = ""
     draft: str = ""
     draft_due: bool = False
     turn_error: str = ""
@@ -231,7 +230,6 @@ class ChatRunner:
         harnesses: Mapping[str, Harness],
         cwd: Path,
         run_dir: Path,
-        timeout: float = 1800.0,
         idle_s: float = 900.0,
         live_elsewhere: LiveCheck | None = None,
     ):
@@ -239,7 +237,6 @@ class ChatRunner:
         self._harnesses = dict(harnesses)
         self._cwd = cwd
         self._run_dir = run_dir
-        self._timeout = timeout
         self._idle_s = idle_s
         self._live_elsewhere = live_elsewhere
         self._live: dict[str, _Live] = {}
@@ -344,7 +341,6 @@ class ChatRunner:
                 live = None
             if live is None:
                 live = await self._start(self._store.chat(chat_id) or chat)
-            live.disarm("idle")
             if live.busy:
                 self._queue_ids += 1
                 live.held.append(_Held(f"q{self._queue_ids}", text, send_id))
@@ -580,12 +576,6 @@ class ChatRunner:
             live.closing = True
             live.proc.signal_group(signal.SIGTERM)
 
-    def _give_up(self, live: _Live) -> None:
-        live.end_reason = (
-            f"{live.harness.label} did not finish in {self._timeout / 60:.0f} minutes."
-        )
-        self._kill(live)
-
     def _kill(self, live: _Live) -> None:
         """Kills the process group, so a wrapper such as a shell cannot leave Claude running."""
         live.proc.signal_group(signal.SIGKILL)
@@ -646,9 +636,7 @@ class ChatRunner:
         if live.busy:
             live.busy = False
             self._set_draft(chat_id, live, "")
-            if live.end_reason:
-                self._fail(chat_id, live.end_reason)
-            elif live.stopping or code in (None, 137, 143):
+            if live.stopping or code in (None, 137, 143):
                 self._fail(chat_id, f"{live.harness.label} stopped.")
             else:
                 detail = err_text.strip().splitlines()[-1] if err_text.strip() else ""
@@ -729,10 +717,9 @@ class ChatRunner:
     def _begin_turn(self, live: _Live) -> None:
         live.busy, live.stopping, live.draft, live.turn_error = True, False, "", ""
         live.turn_output, live.last_user = False, None
-        live.arm("turn", self._timeout, lambda: self._give_up(live))
+        live.disarm("idle")
 
     def _finish_turn(self, chat_id: str, live: _Live, result: TurnEnded) -> None:
-        live.disarm("turn")
         live.disarm("stop")
         stopped = live.stopping
         self._set_draft(chat_id, live, "")

@@ -15,7 +15,7 @@ from pewch.chat.runner import ChatError, ChatRunner
 
 @pytest.fixture
 async def runner(store, tmp_path):
-    r = ChatRunner(store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run", timeout=20)
+    r = ChatRunner(store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run")
     yield r
     await r.close(keep=False)
 
@@ -329,15 +329,17 @@ async def test_stop_kills_a_process_that_ignores_the_interrupt(runner, store, mo
     assert roles(store, "c1")[-1] == ("assistant", "resume 1: after")
 
 
-async def test_a_turn_over_the_time_limit_is_ended(store, tmp_path):
+async def test_the_idle_limit_does_not_end_a_turn_that_claude_starts_by_itself(store, tmp_path):
     runner = ChatRunner(
-        store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run", timeout=0.3
+        store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run", idle_s=0.65
     )
     store.create_chat("c1")
-    await runner.send("c1", "DEAF")
+    await runner.send("c1", "LATER")
     await finish(runner, "c1")
+    await until(lambda: runner.running("c1"), "the second turn")
+    await finish(runner, "c1")
+    assert roles(store, "c1")[-1] == ("assistant", "later: done")
     await runner.close(keep=False)
-    assert roles(store, "c1")[-1] == ("error", "Claude did not finish in 0 minutes.")
 
 
 async def test_error_result_is_shown(runner, store):

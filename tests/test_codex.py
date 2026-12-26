@@ -11,7 +11,7 @@ from pewch.chat.runner import ChatRunner
 
 @pytest.fixture
 async def runner(store, tmp_path):
-    r = ChatRunner(store, {"codex": Codex(FAKE_CODEX)}, tmp_path, tmp_path / "run", timeout=20)
+    r = ChatRunner(store, {"codex": Codex(FAKE_CODEX)}, tmp_path, tmp_path / "run")
     yield r
     await r.close(keep=False)
 
