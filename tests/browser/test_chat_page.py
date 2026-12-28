@@ -414,6 +414,23 @@ async def test_a_chat_quiet_for_a_week_folds_into_older_and_a_message_brings_it_
     await expect(page.locator("#archive-here")).to_be_empty()
 
 
+async def test_the_list_shows_ten_chats_and_any_that_needs_a_look_until_show_more(page, store):
+    for n in range(14, 0, -1):
+        store.create_chat(f"c{n}", title=f"chat {n}")
+    store.add_chat_message("c13", "assistant", "done")
+    shown = page.locator("#chats > li:visible .title")
+    latest = [f"chat {n}" for n in range(1, 11)]
+    await page.goto("/chat#c12")
+    await expect(shown).to_have_text([*latest, "chat 12", "chat 13"])
+    await page.click("text=Show 2 more")
+    await expect(shown).to_have_count(14)
+    await page.click("#chats li:has-text('chat 14')")
+    await expect(page.locator("#chats li.on .title")).to_have_text("chat 14")
+    await expect(shown).to_have_count(14)
+    await page.click("text=Show less")
+    await expect(shown).to_have_text([*latest, "chat 13", "chat 14"])
+
+
 async def test_a_phone_shows_the_list_or_one_chat_and_nothing_wider_than_the_screen(page, store):
     store.create_chat("c1", title="first")
     store.add_chat_message("c1", "assistant", "```\n" + "x" * 300 + "\n```")

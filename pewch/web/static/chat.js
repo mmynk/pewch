@@ -278,7 +278,7 @@ function drawFar() {
   document.getElementById("far").replaceChildren(...shown.map((f) => h("section", { class: "host" },
     h("h2", {}, h("span", {}, `Chats on ${f.name}`), drawAddButton(h("button"), f.name, f.name)),
     f.error ? h("p", { class: "far-error mute small" }, `Cannot reach ${f.name}: ${f.error}`)
-      : f.chats ? [h("ol", { class: "chats" }, ...f.chats.filter(isRecent).map((c) => chatItem(c, f.name))),
+      : f.chats ? [...recentList(h("ol", { class: "chats" }), f.chats.filter(isRecent), f.name),
         ...archiveFold(f.chats.filter((c) => !isRecent(c)), f.name)] : null)));
 }
 
@@ -322,6 +322,33 @@ const openArchive = new Set(); // the hosts whose archive fold the reader opened
 function isRecent(c) {
   if (c.running || c.tasks.length > 0) return true;
   return !c.archived && Date.now() - Date.parse(c.updated_at) < QUIET_MS;
+}
+
+// Each host shows its latest chats. A later one still shows when it is open, works or is unread.
+const SHOWN_CHATS = 10;
+const openLists = new Set(); // the hosts whose whole list the reader opened
+
+function recentList(list, chats, host) {
+  const items = chats.map((c) => chatItem(c, host));
+  list.replaceChildren(...items);
+  const extra = items.filter((_, i) => {
+    const c = chats[i];
+    const key = host ? `${host}/${c.id}` : c.id;
+    return i >= SHOWN_CHATS && key !== current && !c.running && !c.tasks.length && !c.unread;
+  });
+  if (!extra.length) return [list];
+  const button = h("button", { type: "button", class: "more" });
+  const draw = () => {
+    const all = openLists.has(host);
+    for (const item of extra) item.hidden = !all;
+    button.textContent = all ? "Show less" : `Show ${extra.length} more`;
+  };
+  button.addEventListener("click", () => {
+    if (!openLists.delete(host)) openLists.add(host);
+    draw();
+  });
+  draw();
+  return [list, button];
 }
 
 function archiveFold(old, host) {
@@ -370,8 +397,8 @@ const loadList = oneAtATime(async () => {
   setText(document.getElementById("here"), hostName ? `Chats on ${hostName}` : "Chats here");
   drawAddButton(document.getElementById("new-here"), "", hostName || "this host");
   document.getElementById("new-here").hidden = !farHosts.length;
-  const recent = body.chats.filter(isRecent);
-  document.getElementById("chats").replaceChildren(...recent.map((c) => chatItem(c, "")));
+  const [, ...more] = recentList(document.getElementById("chats"), body.chats.filter(isRecent), "");
+  document.getElementById("more-here").replaceChildren(...more);
   document.getElementById("archive-here").replaceChildren(
     ...archiveFold(body.chats.filter((c) => !isRecent(c)), ""));
 });
