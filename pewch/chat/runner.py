@@ -52,7 +52,9 @@ from .message_parts import agent_prompt
 log = logging.getLogger(__name__)
 
 MAX_TEXT = 20_000
-MAX_LIVE = 4
+MAX_LIVE = 16
+"""A guard against a fault that starts processes without end. An agent with its MCP servers
+uses up to about 300 MB."""
 STDERR_TAIL = 2_000
 LINE_LIMIT = 16 * 1024 * 1024
 READ_EVERY_S = 0.05
