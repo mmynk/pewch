@@ -11,7 +11,8 @@ more message within 2 seconds, and answers both in the same turn.
 "REPORT" gets a subagent report during its turn, then reads one more message.
 "BGTASK" reports one background task that ends 0.6 seconds after the answer.
 "/model NAME" answers as a local command: no replay of the message, and no model turn.
-"CRON" calls the tool that schedules a prompt.
+"CRON" schedules a repeated prompt as job j1. "CRON ONCE" schedules it once, 0.5 seconds later.
+"UNCRON" cancels job j1.
 "SUBAGENT" answers, then its background subagent runs a tool 0.3 seconds later.
 "HUSH" shows nothing until an interrupt arrives. A later rewind forgets the message, unless the
 message also holds "KEEP".
@@ -110,6 +111,13 @@ def stream_until_interrupt(deaf, hush=False):
             return
 
 
+def cron(name, result):
+    emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": name}]}})
+    content = [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "ok"}]
+    message = {"role": "user", "content": content}
+    emit({"type": "user", "message": message, "tool_use_result": result})
+
+
 def answer(turn, prompt):
     emit({"type": "system", "subtype": "init", "session_id": session})
     if prompt == "CRASH":
@@ -164,12 +172,14 @@ def answer(turn, prompt):
         progress = {"task_id": "b1", "description": "Running Show the diff"}
         emit({"type": "system", "subtype": "task_progress", **progress})
     if prompt == "CRON":
-        emit(
-            {
-                "type": "assistant",
-                "message": {"content": [{"type": "tool_use", "name": "CronCreate"}]},
-            }
-        )
+        soon = (time.time() + 0.5) * 1000
+        month = 30 * 86_400_000
+        cron("CronCreate", {"id": "j1", "recurring": True, "nextFireAt": soon, "maxAgeMs": month})
+    if prompt == "CRON ONCE":
+        soon = (time.time() + 0.5) * 1000
+        cron("CronCreate", {"id": "j1", "recurring": False, "nextFireAt": soon})
+    if prompt == "UNCRON":
+        cron("CronDelete", {"id": "j1"})
     if prompt == "REPORT":
         time.sleep(0.3)
         report = (

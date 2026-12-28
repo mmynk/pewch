@@ -20,14 +20,15 @@ from .harness import (
     Notice,
     Progress,
     Rewound,
+    Scheduled,
     Started,
     Tasks,
     Titled,
     Tool,
     TurnEnded,
+    Unscheduled,
 )
 
-SCHEDULE_TOOL = "CronCreate"
 STREAM_EVENT = b'{"type":"stream_event"'
 """How a partial-answer line starts. It changes only the draft, which a new runner rebuilds."""
 NOT_LOGGED_IN = "Not logged in"
@@ -180,6 +181,8 @@ def parse(line: bytes) -> list[Event]:
         external = bool(event.get("origin") or event.get("isSynthetic"))
         text = message_text(event) if external else ""
         return [Busy(), Echo(str(event.get("uuid") or ""), text, external, _source(event))]
+    if kind == "user":
+        return _job_change(event.get("tool_use_result"))
     if kind == "control_response":
         response = event.get("response") or {}
         answer = response.get("response") or {}
@@ -200,6 +203,20 @@ def parse(line: bytes) -> list[Event]:
     return []
 
 
+def _job_change(result: Any) -> list[Event]:
+    """The result of a tool that schedules or cancels a prompt. A cancel gives only the id."""
+    if not isinstance(result, dict) or not isinstance(result.get("id"), str):
+        return []
+    if result.keys() == {"id"}:
+        return [Unscheduled(result["id"])]
+    if "nextFireAt" not in result or "recurring" not in result:
+        return []
+    if not result["recurring"]:
+        return [Scheduled(result["id"], result["nextFireAt"] / 1000)]
+    age = result.get("maxAgeMs")
+    return [Scheduled(result["id"], (result["nextFireAt"] + age) / 1000 if age else None)]
+
+
 def _local_command(message: dict[str, Any]) -> list[Event]:
     """Claude Code answers a command such as /model by itself, and does not replay the message
     that held it. The answer therefore also counts as the echo of that message."""
@@ -217,7 +234,7 @@ def _blocks(message: dict[str, Any]) -> list[Event]:
             else:
                 events.append(Answer(text))
         elif block.get("type") == "tool_use":
-            events.append(Tool(tool_line(block), block.get("name") == SCHEDULE_TOOL))
+            events.append(Tool(tool_line(block)))
     return events
 
 

@@ -20,6 +20,7 @@ import re
 import shutil
 import signal
 import subprocess
+import time
 from collections import deque
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import astuple, dataclass, field
@@ -36,11 +37,13 @@ from ..agents.harness import (
     Notice,
     Progress,
     Rewound,
+    Scheduled,
     Started,
     Tasks,
     Titled,
     Tool,
     TurnEnded,
+    Unscheduled,
 )
 from ..store import Store, first_line
 from ..system.process import pidfd_open
@@ -58,6 +61,8 @@ LAUNCH = 'd=$1; shift; "$@"; echo $? >"$d/exit"'
 """Runs Claude and records its exit code, which a runner that did not start it cannot read."""
 DRAFT_EVERY_S = 0.15
 STOP_GRACE_S = 10.0
+JOB_GRACE_S = 60.0
+"""How long after its last run time a scheduled job still counts, so its turn can start."""
 MAX_TITLE_PROMPT = 2000
 UNDO_WAIT_S = STOP_GRACE_S + 5
 EXIT_GRACE_S = 5.0
@@ -128,6 +133,28 @@ def _write_atomic(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
+def _saved_jobs(harness: Harness, folder: Path, saved: dict[str, Any]) -> dict[str, float | None]:
+    """The scheduled jobs in a saved state. A state with only a "scheduled" mark does not name
+    its jobs, so they come from the events that the runner has handled."""
+    if "jobs" in saved or not saved.get("scheduled"):
+        return dict(saved.get("jobs") or {})
+    jobs: dict[str, float | None] = {}
+    left = int(saved.get("offset", 0))
+    with open(folder / "out.jsonl", "rb") as events:
+        for line in events:
+            left -= len(line)
+            if left < 0:
+                break
+            if harness.draft_only(line):
+                continue
+            for event in harness.parse(line):
+                if isinstance(event, Scheduled):
+                    jobs[event.job_id] = event.until
+                elif isinstance(event, Unscheduled):
+                    jobs.pop(event.job_id, None)
+    return jobs
+
+
 def _read_state(folder: Path) -> dict[str, Any]:
     try:
         state = json.loads((folder / "state.json").read_text())
@@ -161,10 +188,11 @@ class _Live:
     """Bytes of the event file that the runner has handled, up to the end of a line."""
     tasks: dict[str, dict[str, str]] = field(default_factory=dict)
     """Background tasks and agents that run now, by task id, as Claude last reported them."""
-    scheduled: bool = False
+    jobs: dict[str, float | None] = field(default_factory=dict)
+    """Prompts that the agent scheduled, by job id, with the time each one ends. The agent
+    holds them in memory, so they fire only while it runs."""
     named: bool = False
     """The runner asked the agent to name the session, once per process."""
-    """Claude scheduled a prompt. Claude holds it in memory, so it fires only while it runs."""
     reader: asyncio.Task[None] | None = None
     detached: bool = False
     busy: bool = False
@@ -202,7 +230,10 @@ class _Live:
 
     @property
     def has_work(self) -> bool:
-        return bool(self.tasks) or self.scheduled
+        now = time.time()
+        return bool(self.tasks) or any(
+            until is None or now < until + JOB_GRACE_S for until in self.jobs.values()
+        )
 
     def save(self) -> None:
         """Keeps what a later runner needs to go on: the read position, the work that runs and
@@ -210,7 +241,7 @@ class _Live:
         state = {
             "offset": self.offset,
             "tasks": self.tasks,
-            "scheduled": self.scheduled,
+            "jobs": self.jobs,
             "held": [astuple(h) for h in self.held],
             "unread": list(self.unread),
             "sent_id": self.sent_id,
@@ -451,7 +482,7 @@ class ChatRunner:
                 pipe=pipe,
                 offset=int(saved.get("offset", 0)),
                 tasks=dict(saved.get("tasks") or {}),
-                scheduled=bool(saved.get("scheduled", False)),
+                jobs=_saved_jobs(harness, folder, saved),
                 held=[_Held(*h) for h in saved.get("held", [])],
                 unread=deque(saved.get("unread", [])),
                 sent_id=saved.get("sent_id"),
@@ -680,8 +711,11 @@ class ChatRunner:
                 if hint:
                     self._store.add_chat_message(chat_id, "error", hint)
                 self._set_draft(chat_id, live, "")
-            case Tool(line, schedules):
-                live.scheduled = live.scheduled or schedules
+            case Scheduled(job_id, until):
+                live.jobs[job_id] = until
+            case Unscheduled(job_id):
+                live.jobs.pop(job_id, None)
+            case Tool(line):
                 live.turn_output = True
                 self._store.add_chat_message(chat_id, "tool", line)
                 self._deliver_held(chat_id, live)

@@ -740,6 +740,48 @@ async def test_a_new_runner_keeps_the_scheduled_prompt_it_finds(store, tmp_path)
     await second.close(keep=False)
 
 
+@pytest.mark.parametrize("last", ["UNCRON", "CRON ONCE"])
+async def test_a_chat_frees_its_place_when_its_scheduled_prompt_is_over(
+    store, tmp_path, monkeypatch, last
+):
+    monkeypatch.setattr(chat_mod, "MAX_LIVE", 1)
+    monkeypatch.setattr(chat_mod, "JOB_GRACE_S", 0.0)
+    runner = ChatRunner(store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run")
+    store.create_chat("c1")
+    store.create_chat("c2")
+    for text in ("CRON", last):
+        await runner.send("c1", text)
+        await finish(runner, "c1")
+    await asyncio.sleep(0.6)
+    await runner.send("c2", "hi")
+    await finish(runner, "c2")
+    assert roles(store, "c2")[-1] == ("assistant", "new 1: hi")
+    await runner.close(keep=False)
+
+
+@pytest.mark.parametrize(("texts", "stays"), [(["CRON"], True), (["CRON", "UNCRON"], False)])
+async def test_a_saved_mark_without_job_ids_is_checked_against_the_events(
+    store, tmp_path, texts, stays
+):
+    first = ChatRunner(store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run")
+    store.create_chat("c1")
+    for text in texts:
+        await first.send("c1", text)
+        await finish(first, "c1")
+    await first.close()
+    path = tmp_path / "run" / "c1" / "state.json"
+    state = json.loads(path.read_text())
+    del state["jobs"]
+    path.write_text(json.dumps({**state, "scheduled": True}))
+    second = ChatRunner(
+        store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run", idle_s=0.1
+    )
+    await second.attach()
+    await asyncio.sleep(1.0)
+    assert ("c1" in second._live) is stays
+    await second.close(keep=False)
+
+
 async def test_a_background_subagent_step_is_not_the_chats_turn(runner, store):
     store.create_chat("c1")
     await runner.send("c1", "SUBAGENT")

@@ -57,10 +57,23 @@ class Notice:
 
 @dataclass(frozen=True)
 class Tool:
-    """One tool call, as "Name detail". Schedules is true for a tool that starts work later."""
+    """One tool call, as "Name detail"."""
 
     line: str
-    schedules: bool = False
+
+
+@dataclass(frozen=True)
+class Scheduled:
+    """The agent will start a turn by itself later. Until is the Unix time after which the job
+    starts no more turns: its only run, or its expiry. None is a job without an end."""
+
+    job_id: str
+    until: float | None
+
+
+@dataclass(frozen=True)
+class Unscheduled:
+    job_id: str
 
 
 @dataclass(frozen=True)
@@ -108,6 +121,8 @@ Event = (
     | Answer
     | Notice
     | Tool
+    | Scheduled
+    | Unscheduled
     | Echo
     | Rewound
     | Titled
