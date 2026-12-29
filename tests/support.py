@@ -1,6 +1,8 @@
 """Helpers that tests import: the fake Claude, a fake review source and the whole app."""
 
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -13,6 +15,21 @@ from pewch.plugins import Plugin
 from pewch.reviews import Reviews, ReviewState
 from pewch.tasks.sync import Syncer
 from pewch.web.app import create_app
+
+
+def exists(pid):
+    """True for a process that runs or waits for its parent to read its exit code."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def child_pids(pid):
+    found = subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True)
+    return [int(line) for line in found.stdout.split()]
+
 
 FAKE_CLAUDE = [sys.executable, "-I", str(Path(__file__).with_name("fake_claude.py"))]
 FAKE_CODEX = [sys.executable, "-I", str(Path(__file__).with_name("fake_codex.py"))]

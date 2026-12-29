@@ -2,9 +2,10 @@ import asyncio
 import json
 import os
 import signal
+import sys
 
 import pytest
-from support import FAKE_CLAUDE
+from support import FAKE_CLAUDE, exists
 
 from pewch.agents import claude
 from pewch.agents.claude import Claude, claude_args, interrupt_line, tool_line, user_line
@@ -87,8 +88,9 @@ async def test_claude_reads_a_named_pipe_and_writes_a_file_not_pewch(runner, sto
     await finish(runner, "c1")
     pid = runner._live["c1"].proc.pid
     folder = tmp_path / "run" / "c1"
-    assert os.readlink(f"/proc/{pid}/fd/0") == str(folder / "in")
-    assert os.readlink(f"/proc/{pid}/fd/1") == str(folder / "out.jsonl")
+    if sys.platform == "linux":
+        assert os.readlink(f"/proc/{pid}/fd/0") == str(folder / "in")
+        assert os.readlink(f"/proc/{pid}/fd/1") == str(folder / "out.jsonl")
     assert os.getpgid(pid) == pid
     assert oct(folder.stat().st_mode & 0o777) == "0o700"
 
@@ -192,7 +194,7 @@ async def test_a_message_that_claude_never_read_stays_in_the_chat_when_claude_di
     pid = first._live["c1"].proc.pid
     await first.close()
     os.killpg(pid, signal.SIGKILL)
-    await until(lambda: not os.path.exists(f"/proc/{pid}"), "the exit")
+    await until(lambda: not exists(pid), "the exit")
     second = ChatRunner(store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run")
     await second.attach()
     await until(lambda: not second.owns("c1"), "the end of the old process")
@@ -572,7 +574,7 @@ async def test_stop_kills_claude_inside_a_wrapper_shell(store, tmp_path, monkeyp
     await runner.stop("c1")
     await finish(runner, "c1")
     await runner.close(keep=False)
-    with pytest.raises(ProcessLookupError):
+    with pytest.raises((ProcessLookupError, PermissionError)):
         os.killpg(group, 0)
 
 
@@ -626,7 +628,7 @@ async def test_attach_reads_what_an_ended_claude_left_and_removes_its_folder(sto
     out = tmp_path / "run" / "c1" / "out.jsonl"
     await until(lambda: b'"type": "result"' in out.read_bytes(), "the answer in the file")
     os.killpg(pid, signal.SIGTERM)
-    await until(lambda: not os.path.exists(f"/proc/{pid}"), "the exit")
+    await until(lambda: not exists(pid), "the exit")
     second = ChatRunner(store, {"claude": Claude(FAKE_CLAUDE)}, tmp_path, tmp_path / "run")
     assert await second.attach() == ["c1"]
     await until(lambda: not second._live, "the end of the old events")
@@ -853,7 +855,7 @@ async def test_a_process_that_the_runner_cannot_hold_is_killed(runner, store, mo
     def gone():
         try:
             os.killpg(started[0], 0)
-        except ProcessLookupError:
+        except ProcessLookupError, PermissionError:
             return True
         return False
 

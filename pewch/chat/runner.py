@@ -46,7 +46,7 @@ from ..agents.harness import (
     Unscheduled,
 )
 from ..store import Store, first_line
-from ..system.process import pidfd_open
+from ..system.process import ExitWatch, arguments
 from .message_parts import agent_prompt
 
 log = logging.getLogger(__name__)
@@ -77,8 +77,14 @@ class ChatError(RuntimeError):
     """A request the runner refuses. The message is safe to show in the UI."""
 
 
+def _signal_group(pid: int, signum: int) -> None:
+    """macOS answers EPERM for a group in which every process has exited."""
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(pid, signum)
+
+
 class _Process:
-    """A process group that holds one Claude, watched through a pidfd. The runner may or may
+    """A process group that holds one Claude, watched until it exits. The runner may or may
     not be its parent, so this works for a process that an earlier runner started."""
 
     def __init__(self, pid: int, child: subprocess.Popen[bytes] | None = None):
@@ -88,11 +94,13 @@ class _Process:
         try:
             if pid <= 0:
                 raise ProcessLookupError
-            self._fd = pidfd_open(pid)
+            self._watch = ExitWatch(pid)
         except ProcessLookupError:
+            if child:
+                child.wait()
             self.exited.set_result(None)
             return
-        asyncio.get_running_loop().add_reader(self._fd, self._on_exit)
+        asyncio.get_running_loop().add_reader(self._watch, self._on_exit)
 
     @classmethod
     def ended(cls) -> _Process:
@@ -105,14 +113,13 @@ class _Process:
 
     def signal_group(self, signum: int) -> None:
         if self.alive:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(self.pid, signum)
+            _signal_group(self.pid, signum)
 
     def _on_exit(self) -> None:
-        asyncio.get_running_loop().remove_reader(self._fd)
-        os.close(self._fd)
+        asyncio.get_running_loop().remove_reader(self._watch)
+        self._watch.close()
         if self._child:
-            self._child.poll()
+            self._child.wait()
         self.exited.set_result(None)
 
 
@@ -121,9 +128,8 @@ def _ours(pid: int, folder: Path) -> bool:
     system gave to another program fails this. Paths compare by their real path, so a folder
     that moved behind a link at its old path keeps its process."""
     try:
-        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
         real = folder.resolve()
-        named = (Path(os.fsdecode(arg)).resolve() for arg in cmdline if arg.startswith(b"/"))
+        named = (Path(os.fsdecode(arg)).resolve() for arg in arguments(pid) if arg.startswith(b"/"))
         return os.getpgid(pid) == pid and real in named
     except OSError, ProcessLookupError:
         return False
@@ -578,8 +584,7 @@ class ChatRunner:
             if pipe is None:
                 raise OSError("cannot open the input pipe")
         except BaseException:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(child.pid, signal.SIGKILL)
+            _signal_group(child.pid, signal.SIGKILL)
             child.wait()
             raise
         return proc, pipe
