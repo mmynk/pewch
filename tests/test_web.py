@@ -106,6 +106,80 @@ async def test_write_from_a_named_origin_is_allowed_and_only_from_it(
     await chat.close(keep=False)
 
 
+@pytest.mark.parametrize(
+    "address",
+    [
+        {"Host": "mac.tail1234.ts.net"},
+        {"Host": "localhost", "X-Forwarded-Host": "mac.tail1234.ts.net"},
+        {"Host": "mac.tail1234.ts.net:8443"},
+    ],
+    ids=["port", "socket", "other-https-port"],
+)
+async def test_only_the_owner_and_named_tailscale_logins_get_in(
+    aiohttp_client, store, tmp_path, address
+):
+    app, chat = make_app(
+        store, tmp_path, owner="me@example.com", tailscale_users=["friend@example.com"]
+    )
+    client = await aiohttp_client(app)
+    me = {**address, "Tailscale-User-Login": "Me@example.com"}
+    friend = {**address, "Tailscale-User-Login": "friend@example.com"}
+    other = {**address, "Tailscale-User-Login": "you@example.com"}
+    assert (await client.get("/api/tasks", headers=me)).status == 200
+    assert (await client.get("/api/tasks", headers=friend)).status == 200
+    assert (await client.get("/api/tasks", headers=other)).status == 403
+    assert (await client.get("/api/tasks", headers=address)).status == 403
+    page = address.get("X-Forwarded-Host", address["Host"])
+    own = {**JSON, **me, "Origin": f"https://{page}"}
+    foreign = {**JSON, **me, "Origin": "https://evil.tail1234.ts.net"}
+    assert (await client.post("/api/refresh", data="{}", headers=own)).status == 202
+    assert (await client.post("/api/refresh", data="{}", headers=foreign)).status == 403
+    await chat.close(keep=False)
+
+
+@pytest.mark.parametrize(
+    "passed_on",
+    [
+        {"X-Forwarded-For": "100.101.102.103"},
+        {"X-Forwarded-For": "fd7a:115c:a1e0::1"},
+        {"X-Forwarded-For": "203.0.113.7", "Tailscale-Funnel-Request": "?1"},
+    ],
+    ids=["ipv4", "ipv6", "funnel"],
+)
+async def test_a_loopback_host_from_tailscale_still_needs_a_login(
+    aiohttp_client, store, tmp_path, passed_on
+):
+    app, chat = make_app(store, tmp_path, owner="me@example.com")
+    client = await aiohttp_client(app)
+    headers = {"Host": "localhost", "X-Forwarded-Host": "localhost", **passed_on}
+    assert (await client.get("/api/tasks", headers=headers)).status == 403
+    mine = {**headers, "Tailscale-User-Login": "me@example.com"}
+    assert (await client.get("/api/tasks", headers=mine)).status == 200
+    await chat.close(keep=False)
+
+
+async def test_no_login_is_refused_when_the_owner_is_unknown(aiohttp_client, store, tmp_path):
+    app, chat = make_app(store, tmp_path, owner="")
+    client = await aiohttp_client(app)
+    resp = await client.get("/api/tasks", headers={"Host": "mac.tail1234.ts.net"})
+    assert resp.status == 403
+    await chat.close(keep=False)
+
+
+async def test_a_forged_tailnet_address_does_not_open_another_host(aiohttp_client, store, tmp_path):
+    app, chat = make_app(store, tmp_path, tailscale_users=["me@example.com"])
+    client = await aiohttp_client(app)
+    forged = {
+        "Host": "evil.example",
+        "X-Forwarded-Host": "mac.tail1234.ts.net",
+        "Tailscale-User-Login": "me@example.com",
+    }
+    assert (await client.get("/api/tasks", headers=forged)).status == 403
+    look_alike = {**forged, "Host": "evil-ts.net"}
+    assert (await client.get("/api/tasks", headers=look_alike)).status == 403
+    await chat.close(keep=False)
+
+
 async def test_form_post_is_refused(client):
     resp = await client.post(
         "/api/import", data="project=demo", headers={"Content-Type": "text/plain"}

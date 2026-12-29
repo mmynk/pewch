@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from ..system.process import output
 from .claude import SYNTHETIC_MODEL, tool_line
 
 log = logging.getLogger(__name__)
@@ -181,29 +182,17 @@ class Sessions:
         if not fresh and time.monotonic() - at < self._cache_s:
             return cached
         try:
-            proc = await asyncio.create_subprocess_exec(
-                *self._command,
-                "agents",
-                "--json",
-                stdin=asyncio.subprocess.DEVNULL,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
-            )
+            code, out = await output([*self._command, "agents", "--json"], LIVE_TIMEOUT_S)
+        except TimeoutError:
+            raise LiveListError("claude agents did not answer") from None
         except OSError as err:
             raise LiveListError(f"cannot run claude agents: {err}") from None
-        try:
-            async with asyncio.timeout(LIVE_TIMEOUT_S):
-                out, _ = await proc.communicate()
-        except TimeoutError:
-            proc.kill()
-            await proc.wait()
-            raise LiveListError("claude agents did not answer") from None
         try:
             rows = json.loads(out)
         except ValueError:
             raise LiveListError("claude agents did not return JSON") from None
-        if proc.returncode != 0 or not isinstance(rows, list):
-            raise LiveListError(f"claude agents failed with exit {proc.returncode}")
+        if code != 0 or not isinstance(rows, list):
+            raise LiveListError(f"claude agents failed with exit {code}")
         live = {str(r["sessionId"]): r for r in rows if isinstance(r, dict) and r.get("sessionId")}
         self._live = (time.monotonic(), live)
         return live

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import ctypes
 import os
 import signal
+from collections.abc import Mapping, Sequence
 
 PR_SET_PDEATHSIG = 1
 SYS_PIDFD_OPEN = 434  # the same number on x86_64 and arm64
@@ -27,3 +29,25 @@ def pidfd_open(pid: int) -> int:
         err = ctypes.get_errno()
         raise OSError(err, os.strerror(err))
     return fd
+
+
+async def output(
+    argv: Sequence[str], timeout_s: float, env: Mapping[str, str] | None = None
+) -> tuple[int | None, bytes]:
+    """The exit code and stdout of a command that gets no input. Raises OSError when it cannot
+    start, and TimeoutError, after killing it, when it runs too long."""
+    proc = await asyncio.create_subprocess_exec(
+        *argv,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+        env=env,
+    )
+    try:
+        async with asyncio.timeout(timeout_s):
+            out, _ = await proc.communicate()
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
+    return proc.returncode, out

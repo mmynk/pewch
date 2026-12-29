@@ -69,6 +69,16 @@ def test_the_supervised_server_turns_off_a_reload_from_the_config(tmp_path):
     assert parse_args(child, tmp_path).reload is False
 
 
+def test_a_tailscale_login_is_lowercase_and_not_empty(tmp_path):
+    args = parse_args(["--tailscale-user", " Me@Example.com "], tmp_path)
+    assert args.tailscale_user == ["me@example.com"]
+    with pytest.raises(SystemExit):
+        parse_args(["--tailscale-user", " "], tmp_path)
+    (tmp_path / "config.toml").write_text('tailscale-user = "me@example.com"\n')
+    with pytest.raises(SystemExit):
+        parse_args([], tmp_path)
+
+
 def test_an_origin_must_be_https_with_no_path(tmp_path):
     (tmp_path / "config.toml").write_text('origin = ["https://Pewch.Tail1234.TS.Net/"]\n')
     assert parse_args([], tmp_path).origin == ["https://pewch.tail1234.ts.net"]

@@ -75,6 +75,15 @@ def an_origin(value: str) -> str:
     return origin
 
 
+def a_login(value: str) -> str:
+    """A config file can give a string in place of a list, which arrives here one character at a
+    time."""
+    login = value.strip().lower()
+    if "@" not in login:
+        raise argparse.ArgumentTypeError("give a Tailscale login, such as me@example.com")
+    return login
+
+
 def prepare_socket(path: Path) -> None:
     """Makes the socket folder private, and removes a socket that a stopped server left."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -161,7 +170,14 @@ def parse_args(argv: list[str], home: Path) -> argparse.Namespace:
         "--origin",
         action="append",
         default=[],
-        help="an https origin, such as a Tailscale URL, whose pages may also write; repeatable",
+        help="an https origin whose pages may also write; repeatable",
+    )
+    parser.add_argument(
+        "--tailscale-user",
+        action="append",
+        default=[],
+        help="another Tailscale login that may use pewch through `tailscale serve`, besides the"
+        " one that owns this machine; repeatable",
     )
     parser.add_argument(
         "--reload",
@@ -180,6 +196,7 @@ def parse_args(argv: list[str], home: Path) -> argparse.Namespace:
     args = parser.parse_args(argv)
     try:
         args.origin = sorted({an_origin(origin) for origin in args.origin})
+        args.tailscale_user = sorted({a_login(login) for login in args.tailscale_user})
     except argparse.ArgumentTypeError as error:
         parser.error(str(error))
     return args
@@ -280,7 +297,16 @@ def main() -> None:
     connections = Connections(home / "remotes", args.hosts)
     font_dir = home / "fonts"
     app = create_app(
-        store, plugins, syncer, chat, sessions, uploads, hosts, args.origin, fonts=font_dir
+        store,
+        plugins,
+        syncer,
+        chat,
+        sessions,
+        uploads,
+        hosts,
+        args.origin,
+        fonts=font_dir,
+        tailscale_users=args.tailscale_user,
     )
 
     async def lifecycle(app: web.Application):

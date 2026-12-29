@@ -45,12 +45,15 @@ class FakeSource:
         return await self._fetch(review_id)
 
 
-def make_app(store, tmp_path, docs_root=None, hosts=None, origins=()):
+def make_app(store, tmp_path, docs_root=None, hosts=None, origins=(), tailscale_users=(), owner=""):
     """The whole web app with the fake Claude, a fake review source and one project, "demo".
     Returns the app and its chat runner, which the caller closes."""
 
     async def fetch(review_id):
         return review(review_id)
+
+    async def tailscale_owner():
+        return owner
 
     plugins = {"demo": Plugin(name="demo", label="Demo", docs_root=docs_root)}
     syncer = Syncer(store, plugins, Reviews([FakeSource(fetch)]), ctx=None, interval=3600)
@@ -64,6 +67,16 @@ def make_app(store, tmp_path, docs_root=None, hosts=None, origins=()):
     )
     uploads = Uploads(tmp_path / "uploads")
     app = create_app(
-        store, plugins, syncer, chat, sessions, uploads, hosts, origins, fonts=tmp_path / "fonts"
+        store,
+        plugins,
+        syncer,
+        chat,
+        sessions,
+        uploads,
+        hosts,
+        origins,
+        fonts=tmp_path / "fonts",
+        tailscale_users=tailscale_users,
+        tailscale_owner=tailscale_owner,
     )
     return app, chat

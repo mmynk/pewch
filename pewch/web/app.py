@@ -11,6 +11,7 @@ import logging
 import os
 import uuid
 from collections.abc import Sequence
+from ipaddress import ip_address, ip_network
 from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -27,12 +28,15 @@ from ..model import LINK_KINDS, PRIORITIES, STATUSES, InvalidTask, link_kinds, p
 from ..plugins import Plugin
 from ..reviews import Reviews
 from ..store import Store
+from ..system.tailscale import Owner
 from ..tasks.sync import Syncer
 from ..tasks.view import task_rows
 from .docs import MARKDOWN, Doc, DocIndex, is_public, render_markdown
 
 STATIC = Path(__file__).parent / "static"
 LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]", "::1"})
+TAILNET = ".ts.net"
+TAILNET_SOURCES = (ip_network("100.64.0.0/10"), ip_network("fd7a:115c:a1e0::/48"))
 HEARTBEAT_S = 25.0
 MAX_WORKSPACES = 10
 PAGE = 150
@@ -56,6 +60,8 @@ SESSIONS: web.AppKey[Sessions] = web.AppKey("sessions", Sessions)
 UPLOADS: web.AppKey[Uploads] = web.AppKey("uploads", Uploads)
 HOSTS: web.AppKey[Hosts] = web.AppKey("hosts", Hosts)
 ORIGINS: web.AppKey[frozenset[str]] = web.AppKey("origins", frozenset)
+TAILSCALE_USERS: web.AppKey[frozenset[str]] = web.AppKey("tailscale_users", frozenset)
+TAILSCALE_OWNER: web.AppKey[Owner] = web.AppKey("tailscale_owner", Owner)
 MAX_BODY = MAX_BYTES * 4 // 3 + 64 * 1024
 """A file comes as base64 in JSON, which is a third larger than the file."""
 
@@ -110,21 +116,59 @@ async def plain_errors(request: web.Request, handler: Any) -> web.StreamResponse
         ) from err
 
 
+def _tailnet_page(request: web.Request) -> str:
+    """The tailnet address that the browser opened, or "" for a request from elsewhere.
+    `tailscale serve` keeps that address in Host for a port, and only in X-Forwarded-Host for
+    a Unix socket."""
+    for value in (request.host, request.headers.get("X-Forwarded-Host", "")):
+        if _hostname(value).endswith(TAILNET):
+            return value.lower()
+    return ""
+
+
+def _sent_by_tailscale(request: web.Request) -> bool:
+    """`tailscale serve` picks the site by the TLS server name, so the caller can send any Host,
+    loopback too. The caller cannot remove or change the two headers read here."""
+    if "Tailscale-Funnel-Request" in request.headers:
+        return True
+    try:
+        source = ip_address(request.headers.get("X-Forwarded-For", ""))
+    except ValueError:
+        return False
+    return any(source in network for network in TAILNET_SOURCES)
+
+
 @web.middleware
 async def local_only(request: web.Request, handler: Any) -> web.StreamResponse:
-    """Refuses a Host header that is not loopback, which stops DNS rebinding.
+    """Refuses a Host header that is neither loopback nor a tailnet name, which stops DNS
+    rebinding. A request for a tailnet name, or one that Tailscale passed on, must also carry
+    an allowed login. `tailscale serve` sets that header itself and drops one that the caller
+    sent.
 
     A write must also come from this origin, from an origin named with --origin, or from a
     client that sends no Origin header (curl, a script). A page on another site sends its own
     Origin, so it cannot write.
     """
-    if _hostname(request.host) not in LOCAL_HOSTS:
+    page = _tailnet_page(request)
+    host = _hostname(request.host)
+    if host not in LOCAL_HOSTS and not host.endswith(TAILNET):
         raise web.HTTPForbidden(text="host not allowed")
+    if page or _sent_by_tailscale(request):
+        login = request.headers.get("Tailscale-User-Login", "").lower()
+        if not login or (
+            login not in request.app[TAILSCALE_USERS]
+            and login != await request.app[TAILSCALE_OWNER]()
+        ):
+            raise web.HTTPForbidden(
+                text="only the Tailscale login that owns this machine may use pewch;"
+                " allow another one with --tailscale-user"
+            )
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         origin = request.headers.get("Origin")
         if (
             origin is not None
             and origin not in request.app[ORIGINS]
+            and not (page and origin == f"https://{page}")
             and (
                 urlsplit(origin).scheme != "http"
                 or _hostname(urlsplit(origin).netloc) not in LOCAL_HOSTS
@@ -683,11 +727,15 @@ def create_app(
     hosts: Hosts | None = None,
     origins: Sequence[str] = (),
     fonts: Path | None = None,
+    tailscale_users: Sequence[str] = (),
+    tailscale_owner: Owner | None = None,
 ) -> web.Application:
     """`fonts` is the folder that the server downloads the page fonts into. Without the
     files, the page uses system fonts."""
     app = web.Application(middlewares=[local_only, plain_errors], client_max_size=MAX_BODY)
     app[ORIGINS] = frozenset(origins)
+    app[TAILSCALE_USERS] = frozenset(tailscale_users)
+    app[TAILSCALE_OWNER] = tailscale_owner or Owner()
     app.on_response_prepare.append(no_cache_static)
     hub = Hub()
     store.on_change(hub.publish)

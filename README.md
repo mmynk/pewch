@@ -52,18 +52,22 @@ your login, your files and your tools.
 
 Instead of the ssh tunnel, you can serve pewch to your tailnet:
 
-```toml
-# ~/.pewch/config.toml
-port = 8765
-origin = ["https://<machine>.<tailnet>.ts.net"]
-```
-
 ```sh
-systemctl --user restart pewch
-tailscale serve --bg 8765
+sudo tailscale serve --bg unix:$HOME/.pewch/pewch.sock
 ```
 
-Everyone in your tailnet can then reach it, so do this only on a tailnet that has just you in it.
+Open `https://<machine>.<tailnet>.ts.net`. Only the Tailscale login that owns the machine gets
+in. Requests without a login, such as those from tagged devices and Tailscale Funnel, are refused.
+
+- **Another person:** set `tailscale-user = ["friend@example.com"]` in `~/.pewch/config.toml` and
+  restart pewch. That person can then run commands as you, here and on every connected machine.
+- **A tagged machine** has no owner, so name your own login there in the same way.
+- **If your Tailscale cannot serve a socket,** as with the Mac app, set `port = 8765`, restart
+  pewch and run `tailscale serve --bg 8765`. Every account on the machine can then use pewch
+  without the login check. With `tailscaled --tun=userspace-networking`, so can your whole
+  tailnet: do not use `port` there.
+- **Do not use `tailscale serve --tcp` or `--tls-terminated-tcp`.** They do not say who calls, so
+  nobody is refused.
 
 ## Using it
 
@@ -96,6 +100,7 @@ chat-cwd = "~/src"
 | `--codex-command` | `codex` | How to start Codex, for example `codex -c model=NAME` |
 | `--port` | off | Also listen on this port on 127.0.0.1 |
 | `--origin` | none | Also accept messages from pages at this https address |
+| `--tailscale-user` | none | Also let this Tailscale login in, besides the machine's owner |
 | `--name` | none | This machine's name on the page |
 | `--reload` | off | Restart when the code changes; open pages reload too |
 
