@@ -173,7 +173,7 @@ function render() {
 }
 
 async function load() {
-  const res = await fetch("/api/tasks", { cache: "no-store" });
+  const res = await request("/api/tasks", { cache: "no-store" });
   if (!res.ok) throw new Error(`GET /api/tasks: ${res.status}`);
   data = await res.json();
   render();
@@ -184,7 +184,7 @@ async function refresh() {
   button.disabled = true;
   const before = data && data.sync.last_sync;
   try {
-    await fetch("/api/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    await request("/api/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     for (let i = 0; i < 60; i++) {
       await new Promise((r) => setTimeout(r, 2000));
       await load();

@@ -49,6 +49,54 @@ async def test_a_send_whose_answer_is_lost_repeats_by_itself_and_shows_once(page
     assert posts[0]["id"] == posts[1]["id"] != posts[2]["id"]
 
 
+async def tunnel_login(context):
+    """A tunnel login in front of the site. Loading a page signs in again."""
+    login = {"on": True}
+
+    async def gate(route):
+        request = route.request
+        if request.is_navigation_request():
+            login["on"] = True
+        if login["on"]:
+            await route.continue_()
+        elif request.method == "GET":
+            await route.fulfill(status=302, headers={"Location": "https://login.invalid/"})
+        else:
+            page = "<!DOCTYPE html><h1>Access Required</h1>"
+            await route.fulfill(status=403, content_type="text/html; charset=UTF-8", body=page)
+
+    await context.route("**/*", gate)
+    return login
+
+
+async def test_a_send_after_the_login_ended_signs_in_and_arrives_once(page, store):
+    store.create_chat("c1")
+    login = await tunnel_login(page.context)
+    await page.goto("/chat#c1")
+    await expect(page.locator("#state")).to_have_text("New session")
+    login["on"] = False
+    await send(page, "hello")
+    await expect(page.locator(".msg.assistant")).to_have_text("new 1: hello")
+    await expect(page.locator(".msg.user")).to_have_text(["hello"])
+    await expect(page.locator("#banner")).to_be_hidden()
+
+
+async def test_an_ended_login_keeps_a_draft_and_offers_a_sign_in_tab(page, store):
+    store.create_chat("c1")
+    login = await tunnel_login(page.context)
+    await page.goto("/chat#c1")
+    await expect(page.locator("#state")).to_have_text("New session")
+    await page.fill("#text", "half a thought")
+    login["on"] = False
+    await page.evaluate("window.dispatchEvent(new Event('online'))")
+    await expect(page.locator("#banner")).to_contain_text("Your sign-in ended.")
+    async with page.context.expect_page():
+        await page.click("#banner a")
+    await page.evaluate("window.dispatchEvent(new Event('online'))")
+    await expect(page.locator("#banner")).to_be_hidden()
+    await expect(page.locator("#text")).to_have_value("half a thought")
+
+
 async def test_the_first_message_shows_while_a_slow_link_makes_the_chat(page):
     await page.goto("/chat")
     release = asyncio.Event()

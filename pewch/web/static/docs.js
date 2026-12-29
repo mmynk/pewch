@@ -92,7 +92,7 @@ async function search() {
   const ticket = ++pending;
   const params = new URLSearchParams({ q });
   if (project) params.set("project", project);
-  const res = await fetch(`/api/docs/search?${params}`);
+  const res = await request(`/api/docs/search?${params}`);
   if (ticket !== pending) return;
   const body = await res.json();
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -107,7 +107,7 @@ const input = document.getElementById("q");
 input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(search, 150); });
 input.value = decodeURIComponent((location.hash.match(/^#q=(.*)$/) || [])[1] || "");
 
-fetch("/api/docs").then((r) => r.json()).then((body) => {
+request("/api/docs").then((r) => r.json()).then((body) => {
   all = body;
   renderProjects();
   renderBrowse();

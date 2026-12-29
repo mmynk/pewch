@@ -28,6 +28,7 @@ let suggested = [];
 let suggestTimer = 0;
 
 function showError(text) {
+  if (signIn.needed) return;
   const banner = document.getElementById("banner");
   banner.hidden = !text;
   banner.textContent = text || "";
@@ -46,15 +47,16 @@ async function api(path, body, waitMs) {
   let res;
   let answer;
   try {
-    res = await fetch(path, options);
+    res = await request(path, options);
     answer = await (res.ok ? res.json() : res.text());
   } catch (err) {
+    if (err.signedOut) throw err;
     const lost = err.name === "TimeoutError" ? new Error(`no answer in ${waitMs / 1000} s`) : err;
     lost.noAnswer = true;
     throw lost;
   }
   if (res.ok) return answer;
-  const refused = new Error(answer);
+  const refused = new Error(isHtml(res) ? `The server answered ${res.status}` : answer);
   refused.noAnswer = GATEWAY_ERRORS.includes(res.status);
   throw refused;
 }
@@ -101,7 +103,7 @@ async function loadSessions() {
     note.textContent = body.error ? `Cannot tell which sessions are open: ${body.error}` : "";
     document.getElementById("sessions").replaceChildren(...body.sessions.map(sessionEl));
   } catch (err) {
-    showError(String(err));
+    showError(err.message);
   }
 }
 
@@ -786,7 +788,7 @@ async function refresh() {
   try {
     await Promise.all([loadList(), loadChat()]);
   } catch (err) {
-    showError(String(err));
+    showError(err.message);
   }
 }
 
@@ -935,7 +937,7 @@ async function newChat(cwd = nextFolder()) {
   try {
     return await createChat(cwd);
   } catch (err) {
-    if (!pickedHost()) localStorage.removeItem(LAST_FOLDER);
+    if (!pickedHost() && !err.signedOut) localStorage.removeItem(LAST_FOLDER);
     throw err;
   }
 }
@@ -1115,20 +1117,43 @@ function dropSend(item) {
   if (reloadDue && !outbox.length && !document.getElementById("text").value) location.reload();
 }
 
-// Sends until the server answers. The server drops a repeat of an id that it has. A host
+function dropsRepeats(key) {
+  const { host } = where(key);
+  return !host || Boolean(farInfo.get(host)?.dropsRepeats);
+}
+
+// Messages on their way go out again after the reload, with the same ids. Text in the box and
+// attached files do not survive one.
+const UNSENT = "chat.unsent";
+signIn.keepWork = () => {
+  const safe = (i) => i.chat && !i.files.length && !i.failed && dropsRepeats(i.chat);
+  if (document.getElementById("text").value || attached.length || !outbox.every(safe)) return false;
+  sessionStorage.setItem(UNSENT, JSON.stringify(outbox));
+  return true;
+};
+
+function sendKept() {
+  const kept = JSON.parse(sessionStorage.getItem(UNSENT) || "[]");
+  sessionStorage.removeItem(UNSENT);
+  kept.forEach(queueSend);
+}
+
+// Sends until the server answers. An ended login stops a message before the server, so the
+// message waits for the next login. The server drops a repeat of an id that it has. A host
 // with an older pewch does not, so that host gets one try and then a look at the chat.
 async function deliver(item) {
   const { host } = where(item.chat);
-  const repeat = !host || farInfo.get(host)?.dropsRepeats;
+  const repeat = dropsRepeats(item.chat);
   const message = { text: item.text, files: item.paths, id: item.id };
-  const end = Date.now() + SEND_FOR_MS;
+  let end = Date.now() + SEND_FOR_MS;
   for (let pause = 500; ; pause = Math.min(pause * 2, 5000)) {
     try {
       await api(chatUrl(item.chat, "/messages"), message, repeat ? SEND_WAIT_MS : undefined);
       return;
     } catch (err) {
-      if (!err.noAnswer) throw err;
-      if (!repeat) {
+      if (err.signedOut) end = Date.now() + SEND_FOR_MS;
+      else if (!err.noAnswer) throw err;
+      else if (!repeat) {
         if (item.chat === current) await loadChat().catch(() => {});
         if (arrived(item)) return;
         throw Object.assign(new Error(`No answer from ${host}`), { unsure: true });
@@ -1312,6 +1337,7 @@ liveEvents({
   if (outbox.length) reloadDue = true;
   else location.reload();
 });
+sendKept();
 refresh();
 loadHosts().then(refresh, () => {});
 loadSessions();
