@@ -1,0 +1,20 @@
+name: macOS
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - name: Tests
+        # A socket path holds 104 bytes on macOS, and the default temporary folder is long.
+        run: uv run pytest --ignore tests/browser --basetemp=/tmp/p
+      - name: Service
+        run: sh tests/mac_service.sh

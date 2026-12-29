@@ -19,6 +19,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from aiohttp import web
+from aiohttp.log import access_logger
 
 from .agents.claude import Claude
 from .agents.codex import Codex
@@ -34,8 +35,9 @@ from .model import set_id_links, set_review_ids
 from .plugins import load, packages
 from .reviews import Reviews
 from .store import Store
+from .system import launchd, systemd
+from .system.process import MAC
 from .system.reload import supervise
-from .system.service import install, uninstall, unit_folder
 from .tasks.sync import Syncer
 from .web import fonts
 from .web.app import create_app
@@ -111,7 +113,7 @@ def parse_args(argv: list[str], home: Path) -> argparse.Namespace:
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
-            "Also: pewch service install [OPTIONS] runs the server as a systemd user service;\n"
+            "Also: pewch service install [OPTIONS] runs the server as a service of this user;\n"
             "pewch hosts add NAME sets up pewch on an ssh host and connects this hub to it."
         ),
     )
@@ -221,7 +223,8 @@ def server_args(argv: list[str]) -> list[str]:
 
 def service_main(argv: list[str], home: Path) -> None:
     parser = argparse.ArgumentParser(
-        prog="pewch service", description="Run the server as a systemd user service."
+        prog="pewch service",
+        description="Run the server as a service of this user: systemd on Linux, launchd on macOS.",
     )
     parser.add_argument("action", choices=["install", "uninstall"])
     parser.add_argument(
@@ -229,10 +232,20 @@ def service_main(argv: list[str], home: Path) -> None:
     )
     args = parser.parse_args(argv)
     if args.action == "uninstall":
-        notes = uninstall(unit_folder())
+        if MAC:
+            notes = launchd.uninstall(launchd.agent_folder())
+        else:
+            notes = systemd.uninstall(systemd.unit_folder())
     else:
-        sock = parse_args(args.options, home).socket
-        notes = install(args.options, unit_folder(), sock.is_socket() and listening(sock))
+        options = parse_args(args.options, home)
+        running = options.socket.is_socket() and listening(options.socket)
+        if MAC:
+            here = "SSH_CONNECTION" not in os.environ
+            config = home / "config.toml" if here and options.port is None else None
+            log = home / "launchd.log"
+            notes = launchd.install(args.options, launchd.agent_folder(), running, log, config)
+        else:
+            notes = systemd.install(args.options, systemd.unit_folder(), running)
     for note in notes:
         print(note)
 
@@ -335,6 +348,8 @@ def main() -> None:
     web.run_app(
         app,
         **listen_args(args.socket, args.port),
+        # launchd appends stderr to a file that nothing shortens.
+        access_log=None if MAC else access_logger,
         shutdown_timeout=5,
         print=lambda line: logging.info("%s", line),
     )

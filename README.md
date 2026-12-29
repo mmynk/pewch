@@ -25,10 +25,14 @@ uv tool install git+https://github.com/mmynk/pewch
 pewch service install
 ```
 
-`pewch service install` runs pewch as a systemd user service, so it starts with the machine
-and keeps running after you log out. After `uv tool upgrade pewch`, restart it with
-`systemctl --user restart pewch`. `pewch service uninstall` removes it. Without systemd, run
-`pewch` in a terminal instead.
+`pewch service install` runs pewch as a service of your user, and `pewch service uninstall`
+removes it. Restart it after `uv tool upgrade pewch` or a change to its configuration.
+
+### On Linux
+
+Pewch runs as a systemd user service. It starts with the machine and keeps running after you log
+out. Restart it with `systemctl --user restart pewch`. Without systemd, run `pewch` in a terminal
+instead.
 
 Pewch listens on a Unix socket, `~/.pewch/pewch.sock`. To open it from your laptop, forward a
 port over ssh and go to <http://localhost:8765>:
@@ -37,6 +41,24 @@ port over ssh and go to <http://localhost:8765>:
 ssh -L 8765:/home/<user>/.pewch/pewch.sock <host>
 ```
 
+### On a Mac
+
+Pewch runs as a LaunchAgent. It starts when you log in and stops when you log out. The first
+install writes `port = 8765` to `~/.pewch/config.toml`, so you can open <http://localhost:8765>.
+Restart it with:
+
+```sh
+launchctl kickstart -k gui/$(id -u)/io.github.mmynk.pewch
+```
+
+- **Chats pause while the Mac sleeps,** so a closed laptop stops them until you open it. For chats
+  that go on without you, run pewch on a machine that stays awake.
+- **Every account on the Mac can use pewch through the port.** On a Mac that you share, remove the
+  `port` line and restart pewch. Then only an ssh forward to the socket reaches it. Do the same
+  when `tailscaled` runs with `--tun=userspace-networking`, which opens the port to your tailnet.
+- **If another program uses port 8765,** such as the ssh forward above, write a different port to
+  the file before you install.
+
 ## Security
 
 **Anyone who can reach pewch can run commands as you.** Chats run the agent in auto mode, with
@@ -44,7 +66,7 @@ your login, your files and your tools.
 
 - By default pewch only listens on a Unix socket in a folder that only you can open.
 - `--port` also listens on `127.0.0.1`, which every account on the machine can reach. Use it
-  only on a machine that nobody else uses.
+  only on a machine that nobody else uses. The first install on a Mac turns it on.
 - `--origin` lets pages from one more https address send messages. Use it only for an address
   that only you can reach.
 
@@ -98,7 +120,7 @@ chat-cwd = "~/src"
 | `--chat-cwd` | `~` | Folder where new chats start |
 | `--claude-command` | `claude` | How to start Claude Code, for example through a wrapper script |
 | `--codex-command` | `codex` | How to start Codex, for example `codex -c model=NAME` |
-| `--port` | off | Also listen on this port on 127.0.0.1 |
+| `--port` | off; the first install on a Mac writes 8765 | Also listen on this port on 127.0.0.1 |
 | `--origin` | none | Also accept messages from pages at this https address |
 | `--tailscale-user` | none | Also let this Tailscale login in, besides the machine's owner |
 | `--name` | none | This machine's name on the page |
