@@ -7,12 +7,8 @@ permissions:
 
 jobs:
   mac:
-    # Two runner types, because one can have no free machine for a long time.
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, macos-15-intel]
-    runs-on: ${{ matrix.os }}
+    # GitHub often has no free arm64 machine, and then the job fails without a test.
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
